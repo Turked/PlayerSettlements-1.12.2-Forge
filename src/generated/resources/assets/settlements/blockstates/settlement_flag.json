@@ -1,7 +1,10 @@
 {
   "variants": {
-    "normal": {
+    "world=false": {
       "model": "settlements:settlement_flag"
+    },
+    "world=true": {
+      "model": "settlements:world_settlement_flag"
     }
   }
 }

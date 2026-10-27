@@ -8,5 +8,6 @@ itemGroup.settlements=Settlements
 key.categories.settlements=Settlements
 key.settlements.planner=Settlements
 key.settlements.boundaries=Show Settlement Boundaries
+key.settlements.world_menu=World Settlement Menu
 settlements.key.planner=Settlements
 settlements.key.boundaries=Show Settlement Boundaries

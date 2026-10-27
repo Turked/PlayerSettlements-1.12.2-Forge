@@ -23,17 +23,56 @@ The developer tool still references Minecraft's blaze rod sprite. The `settlemen
 
 ## Start a settlement
 
-1. Craft a Settlement Flag using four wool and two sticks, or obtain it from the Settlements creative tab.
+1. Every player starts with one saved regular flag allowance in the planner. The server has a separate saved World flag allowance, shared by everyone and defaulting to one. Craft extra regular Settlement Flags using four wool and two sticks, or obtain them from the Settlements creative tab.
 2. Outside an established settlement, press **K** (**Settlements**) to equip the virtual flag planner. It never swaps or deletes real inventory items.
-3. Select slot **1**, look at a solid supporting block, and right-click to name and propose a settlement.
-4. The default requirement is one flag and one willing player. Pack administrators can raise both requirements. With multiple players required, other players stand inside the proposal, select virtual slot **2**, and right-click to support it.
-5. When enough eligible online supporters are standing inside, the server validates the entire claim, consumes the founder's flags, and places its anchor block.
+3. Hold the flag to propose an area. Its center follows the solid block you look at, or your feet when no valid block is targeted. World-only mode has a single flag slot; nearby players see the proposed zone automatically and only need to stand inside it. When regular settlements are enabled, players with the hand equipped see live proposals in gold.
+4. The default normal-settlement requirement is one flag and one Settlemate. Pack administrators can raise both requirements. Other players look at or stand inside the proposal, select virtual slot **2**, and right-click to support it. They must keep the hand equipped and remain eligible until placement.
+5. Right-click the flag when all requirements are met. The server validates the request before opening the naming window, then rechecks when you choose **Place Settlement**. Rejected placement stays out of the naming window, uses red action-bar text and Minecraft's villager rejection sound, and consumes no flags. World placement spends one server-wide World flag. Regular settlement placement uses that player's starter allowance before inventory flags.
 
-Proposals expire after the configured time. Flags are consumed only when a settlement is established. Claim areas are dimension-specific squares extending through the full world height. Existing claims keep their radius when the default radius is changed.
+Ordinary proposals move with the held flag and disappear when it is released. Naming freezes the center for up to two minutes; cancelling, changing dimensions, losing eligibility, or a changed World Settlement invalidates the prepared request. Operator-created persistent proposals retain their configured expiry. Claim areas are dimension-specific squares extending through the full world height. Existing claims keep their radius when the default radius is changed.
 
-Inside an established settlement, press **K** to open that settlement's menu, including when the planner was equipped. Owners can manage membership requests, open/close recruitment and confirm disbanding. Visitors can request membership while inside an accepting settlement. Outside an established settlement, **K** exits an already equipped planner. Proposals still use the planner. **J** toggles the independent boundary overlay: green allowed zones, red restricted zones, gray established claims, gold proposals, and cyan missing blueprint blocks. The planner also shows these boundaries.
+`worldSettlement` is enabled by default. Until the shared World Settlement is placed, everyone's flag is the green **World Settlement** flag and ordinary settlement creation is blocked. `worldSettlementSize=20` with `worldSettlementSizeUnit=settlements` means 20 regular settlement areas: a 291 × 291 block square with regular radius 32. Units `blocks` and `chunks` set the exact square side (one chunk is 16 blocks). Player count does not affect size. `worldSettlementMinimumPlayers=9` requires at least nine online nonspectators before founding; every online nonspectator must also be physically inside the proposed square in the same dimension. The saved boundary does not resize from later logins or file edits. World founding does not assign normal settlement membership. A world configured to one regular settlement area can share its protected green anchor with an ordinary claim.
+
+Operators can change the current saved boundary and future founding settings with `/settlements world_settlement size <integer> <settlements|blocks|chunks>`. `/settlements world_settlement size 500 blocks` gives exactly **500 × 500 blocks**; `/settlements world_settlement 500 blocks` is also accepted. Values use vanilla bounded integer parsing: 1–1024 settlement areas, 1–8225 blocks, or 1–514 chunks. Resizing keeps the flag at its center, persists across restart and updates clients immediately. It rejects world/build-border violations and newly excluding any currently enclosed ordinary claim. Existing legacy claims already outside the World boundary do not block a resize. Changing size while naming requires a new proposal.
+
+`worldSettlementFlags` defaults to **1** for the entire server. Any player can spend that shared flag, even if they have no regular flags. World founding does not consume their regular starter allowance or crafted flags. When regular settlements are enabled, that player can additionally place their own regular flag. Shared usage is saved across restarts and is not duplicated per player. Increasing the configured allowance preserves already spent flags; zero blocks World founding. A legacy placed World Settlement counts as one shared flag already spent; personal flags spent by older mod versions are not automatically refunded because those saves do not record the World founder.
+
+When regular settlements are enabled, ordinary flags return to red after World founding and every new settlement must fit completely inside the shared boundary. Build-zone, overlap, flag and normal supporter requirements still apply. Setting `worldSettlement=false` disables this prerequisite and enclosure rule while preserving saved data. Existing player settlements are retained when enabling the mode on an older save.
+
+`onlyWorldSettlement=true` is also the default. In this mode only the shared World Settlement can be founded; regular creation commands, player proposals and saved proposal finalization are disabled. The raised-hand slot is absent: World founding checks everyone's physical presence in the zone, with no hand selection or support click. Existing claims and memberships are retained. Set this option to false to enable regular settlements inside the World boundary. If `worldSettlement=false`, the World-only option is ignored and normal founding rules return.
+
+With regular settlements enabled, press **K** inside an established player settlement to open its menu, including when the planner was equipped. Owners can manage membership requests, open/close recruitment and confirm disbanding. Visitors can choose **Become Settlemate** to equip the raised hand, then right-click while looking at or standing inside an accepting settlement. Outside an established player settlement, **K** toggles the planner, including inside the World Settlement boundary. Before World founding, crouch + K equips the flag immediately, with no introductory menu. After founding it opens World settings only while inside the World boundary; outside it shows the guide. The dedicated binding defaults to Shift + K and is rebindable; Ctrl + K is also accepted. When World Settlement is disabled, the shortcut falls back to the normal Settlements action.
+
+After World founding, **K** in World-only mode opens settings while inside the boundary; right-clicking the World flag also opens them. Outside, K emits a single stationary line of vanilla particles toward the flag, lasting three seconds. It does not repeatedly emit rays or update the line while moving. Pressing K again replaces the previous line. Entering the World Settlement, death or changing worlds clears it early; another dimension gives a message. Settings contain the boundary toggle and no guide button or World-only status line.
+
+The main settlement menu directly shows enabled blueprints/repair, NPC rooms, raids and war buttons. Operator server settings and zone editing remain in administrator tools and commands. **Refresh** requests the latest server snapshot; it does not change settings.
+
+`showFlagCount=false` hides flag counts by default. Enable it in the core config or operator settings to show available/required flags above the planner and the shared count in the World menu. Player-presence counts remain visible independently.
+
+Settlement vision activates whenever the planner is equipped. With the flag selected, nearby loaded ground is green where a settlement can be proposed and red where placement is restricted or would overlap an existing claim or proposal. With the raised hand selected, established settlements are gray, full settlements red, and proposals gold. The overlay follows terrain surfaces. **J** toggles vision independently; blueprint previews retain their cyan missing-block wireframes. Other players see the selected virtual tool in your hand without changing your actual inventory.
+
+After World founding in World-only mode, **Boundaries: shown** (or J) colors loaded ground inside the World boundary green and ground outside red. **Hidden** removes that overlay. This is a map of the placed bounds, independent of flag placement eligibility, and uses exact even-sized edges.
 
 The **Settlements** and boundary keys are rebindable under Controls → Settlements. K/J may conflict with RLCraft bindings: assign a unique key in your profile as needed. F keeps its vanilla offhand action. K, Q, Escape, inventory/chat keys, death, world/dimension changes and inventory changes exit planner mode. The planner hides requested vanilla HUD elements; it leaves other mods' custom HUDs alone.
+
+## Required blocks
+
+Core config has two independent string arrays:
+
+```text
+S:settlementRequiredBlocks <
+>
+S:worldSettlementRequiredBlocks <
+    minecraft:bed
+>
+```
+
+Regular settlements require no blocks by default; World founding requires one complete placed bed inside its proposed boundary. Entries accept a block registry ID or a quantity such as `minecraft:chest=2`. Repeating an ID adds its quantities. Installed mod block IDs work too; an unknown ID prevents founding with a clear error.
+
+Blocks must already be placed within the proposed area, in its dimension; inventory items do not count and nothing is consumed. Both matching halves of a bed must be inside and loaded, and together count as one bed. Requirements apply before naming and again at final placement, including operator-created regular settlements and saved proposal finalization. Removing a required block during naming prevents placement. Existing established settlements are not removed when their required blocks are later broken.
+
+Checks use loaded chunks only. Keep required blocks near the proposed flag or load the part of the area containing them. Larger custom checks display a checking message and continue over bounded server ticks; founding rechecks player, flag, area and configuration eligibility before resuming. A changed proposal cancels the pending request. Empty arrays disable that kind of block requirement. Each list supports up to 64 entries and 4096 of each block.
+
 
 ## Administration and zones
 
@@ -41,7 +80,15 @@ Operators with permission level 2 can use `/give @p settlements:dev_tool`. Right
 
 Later zones override earlier zones in overlapping columns. Build-zone rules can allow/restrict settlement founding, prevent building, blacklist registry-named blocks, or decay **newly placed** blocks after a delay. Existing terrain is not scanned for decay. Advanced settings allow per-zone rules. Spawn zones apply through standard Forge spawn hooks; other mods retain their own spawning and AI rules.
 
-`config/settlements.cfg` controls claims, zones, NPCs and optional feature settings. Changes made through the operator GUI are applied on the server and saved immediately. Changes to claim radius affect new settlements. `config/settlements-features.cfg` holds additional raid entity IDs, automatic raid interval, and administrator-authored NPC structure opt-in; file edits need a restart.
+All Settlements configuration lives under `config/settlements/`, with a short explanation above each setting. `settlements.cfg` contains World/regular settlement rules, zones, limits and bed respawn rules. `Settlements-optional-features.cfg` contains blueprint, NPC, raid and war enables and their related settings, including raid entity IDs and automatic raid timing. Changes made through the operator GUI are applied on the server and saved immediately; file edits need a restart. Changes to claim radius affect new settlements. `maxPlayers` limits regular Settlemates (64 by default).
+
+Old mixed-config values migrate per property. Values already set in the new optional file take precedence. The old main file is backed up before optional categories are removed, and the retired `settlements-features.cfg` is archived inside the same folder. NPC definitions stay under `npcs/`.
+
+`respawnOnlyInSettlements=true` is the default. While World Settlement is enabled, bed respawn points must lie inside its placed boundary; before it is placed no bed point qualifies. With World Settlement disabled, beds must be inside an established regular settlement. Sleeping outside still follows normal night-skipping rules, but cannot store a bed respawn point. Invalid old bed points are cleared before death respawn. The rule leaves RLCraft's random fallback and forced non-bed destinations, including Waystones, in place. Comforts sleeping bags/hammocks retain their existing no-respawn behavior.
+
+Permission-level-2 operators can use `/settlements create_settlement [name]` to establish a server-owned settlement just ahead of them, or `/settlements propose_settlement [name]` to create a server-owned proposal there. Neither command adds the operator as a Settlemate. Players explicitly support proposals or join server-owned settlements with the raised hand. Server-owned proposals need the configured number of supporters and do not consume a player's flags. Player-owned settlements continue to use owner-approved membership requests.
+
+These regular-settlement commands also respect `onlyWorldSettlement`; disable that option first to use them.
 
 ## NPC housing
 

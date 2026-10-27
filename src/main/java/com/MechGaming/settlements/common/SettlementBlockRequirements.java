@@ -1,0 +1,222 @@
+package com.MechGaming.settlements.common;
+
+import com.MechGaming.settlements.data.WorldSettlement;
+import io.netty.buffer.Unpooled;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Bounded, loaded-chunk-only founding checks. Required blocks are observed, never consumed. */
+public final class SettlementBlockRequirements {
+    public static final int MAX_ENTRIES = 64, MAX_COUNT = 4096, MAX_TEXT = 2048;
+    private static final int SECTIONS_PER_TICK = 32, MAX_JOBS = 64, MAX_CHUNKS = 16384;
+    private static final Map<Key, Job> JOBS = new LinkedHashMap<>();
+    private static long clock;
+    private SettlementBlockRequirements() { }
+
+    public enum Status { PENDING, SATISFIED, MISSING }
+    public static final class Result {
+        public final Status status;
+        public final String message;
+        private Result(Status status,String message) { this.status=status;this.message=message; }
+        public boolean pending() { return status==Status.PENDING; }
+        public boolean satisfied() { return status==Status.SATISFIED; }
+    }
+    private static final Result SATISFIED=new Result(Status.SATISFIED,"");
+    private static final Result PENDING=new Result(Status.PENDING,"Checking required blocks inside the proposed settlement...");
+
+    /** Entries are registry IDs with optional =count. Repeated IDs add to the quantity. */
+    public static String[] validate(String[] entries) {
+        if(entries==null)throw new IllegalArgumentException("Required block list cannot be null.");
+        if(entries.length>MAX_ENTRIES)throw new IllegalArgumentException("At most "+MAX_ENTRIES+" required block entries are allowed.");
+        Map<String,Integer> counts=new LinkedHashMap<>();int length=0;
+        for(String raw:entries) {
+            if(raw==null)throw new IllegalArgumentException("Required block entries cannot be null.");
+            String entry=raw.trim();length+=entry.length()+1;
+            if(length>MAX_TEXT)throw new IllegalArgumentException("Required block list is too long.");
+            if(entry.isEmpty())throw new IllegalArgumentException("Required block entries cannot be blank.");
+            String[] parts=entry.split("=",-1);
+            if(parts.length>2||!parts[0].matches("[a-z0-9_.-]+:[a-z0-9_/.-]+"))throw new IllegalArgumentException("Required blocks use namespace:block or namespace:block=count.");
+            if("minecraft:air".equals(parts[0]))throw new IllegalArgumentException("Air cannot be a required placed block.");
+            int count=1;
+            try { if(parts.length==2)count=Integer.parseInt(parts[1]); }
+            catch(NumberFormatException ex) { throw new IllegalArgumentException("Required block counts must be whole numbers."); }
+            long sum=(long)counts.getOrDefault(parts[0],0)+count;
+            if(count<1||count>MAX_COUNT||sum>MAX_COUNT)throw new IllegalArgumentException("Required block counts must be from 1 to "+MAX_COUNT+".");
+            counts.put(parts[0],(int)sum);
+        }
+        String[] normalized=new String[counts.size()];int i=0;
+        for(Map.Entry<String,Integer> entry:counts.entrySet())normalized[i++]=entry.getKey()+(entry.getValue()==1?"":"="+entry.getValue());
+        return normalized;
+    }
+
+    public static String[] parse(String text) {
+        if(text==null||text.length()>MAX_TEXT)throw new IllegalArgumentException("Required block list is too long.");
+        return validate(text.trim().isEmpty()?new String[0]:text.split(",",-1));
+    }
+
+    public static Result check(WorldServer world,WorldSettlement area,String[] entries) {
+        String[] normalized=validate(entries);
+        if(normalized.length==0)return SATISFIED;
+        if(world==null||area==null||world.provider.getDimension()!=area.dimension)return missing("The settlement's dimension is unavailable.");
+        Key key=new Key(world,area,normalized);Job job=JOBS.get(key);
+        if(job!=null) {
+            job.touched=clock;
+            if(job.complete&&job.satisfied())return SATISFIED;
+            if(job.complete&&clock-job.completed<20)return new Result(Status.MISSING,job.missingMessage());
+            if(!job.complete)return PENDING;
+            JOBS.remove(key);
+        }
+        if(JOBS.size()>=MAX_JOBS)return missing("Too many settlement block checks are active; try again shortly.");
+        try { job=new Job(world,area,normalized); }
+        catch(IllegalArgumentException ex) { return missing(ex.getMessage()); }
+        JOBS.put(key,job);
+        // Beds and other block entities are cheap to find without scanning terrain.
+        job.scanBlockEntities();
+        if(job.satisfied()) {job.finish();return SATISFIED;}
+        job.step();
+        if(job.complete)return job.satisfied()?SATISFIED:new Result(Status.MISSING,job.missingMessage());
+        return PENDING;
+    }
+
+    public static void tick() {
+        clock++;
+        JOBS.values().removeIf(job->clock-job.touched>400);
+        int budget=SECTIONS_PER_TICK,idle=0;
+        // Round-robin shares the fixed global budget, including when only one scan is active.
+        while(budget>0&&!JOBS.isEmpty()&&idle<JOBS.size()) {
+            Key first=JOBS.keySet().iterator().next();Job job=JOBS.remove(first);JOBS.put(first,job);
+            if(job.complete)idle++;
+            else {job.step();budget--;idle=0;}
+        }
+    }
+
+    public static void clear(World world) { JOBS.values().removeIf(job->job.world==world); }
+    public static void clearAll() { JOBS.clear();clock=0; }
+    private static Result missing(String message) { return new Result(Status.MISSING,message); }
+
+    private static final class Key {
+        final WorldServer world;final int dim,x,z,side;final List<String> requirements;
+        Key(WorldServer world,WorldSettlement area,String[] requirements) {
+            this.world=world;dim=area.dimension;x=area.flag.getX();z=area.flag.getZ();side=area.sideLength();this.requirements=Arrays.asList(requirements.clone());
+        }
+        @Override public int hashCode() {return System.identityHashCode(world)*31+java.util.Objects.hash(dim,x,z,side,requirements);}
+        @Override public boolean equals(Object other) {if(!(other instanceof Key))return false;Key k=(Key)other;return world==k.world&&dim==k.dim&&x==k.x&&z==k.z&&side==k.side&&requirements.equals(k.requirements);}
+    }
+
+    private static final class Job {
+        final WorldServer world;final WorldSettlement area;
+        final Map<Block,Integer> needed=new LinkedHashMap<>();
+        final Map<Block,Set<BlockPos>> found=new LinkedHashMap<>();
+        final List<Chunk> chunks=new ArrayList<>();
+        int chunkIndex,sectionIndex;boolean complete;long completed,touched=clock;
+        Job(WorldServer world,WorldSettlement area,String[] entries) {
+            this.world=world;this.area=WorldSettlement.forSize(area.dimension,area.flag,area.sideLength());
+            for(String entry:entries) {
+                String[] pair=entry.split("=");ResourceLocation id=new ResourceLocation(pair[0]);
+                Block block=ForgeRegistries.BLOCKS.getValue(id);
+                if(block==null||!ForgeRegistries.BLOCKS.containsKey(id))throw new IllegalArgumentException("Unknown required block: "+id+".");
+                needed.put(block,pair.length==1?1:Integer.parseInt(pair[1]));found.put(block,new LinkedHashSet<>());
+            }
+            for(Chunk chunk:world.getChunkProvider().getLoadedChunks()) {
+                if(((long)chunk.x<<4)>area.maxX()||(((long)chunk.x<<4)+15)<area.minX()
+                        ||((long)chunk.z<<4)>area.maxZ()||(((long)chunk.z<<4)+15)<area.minZ())continue;
+                if(chunks.size()>=MAX_CHUNKS)throw new IllegalArgumentException("Too many loaded chunks in this settlement to verify required blocks.");
+                chunks.add(chunk);
+            }
+            chunks.sort(Comparator.comparingLong(chunk->{long x=((long)chunk.x<<4)+8-area.flag.getX(),z=((long)chunk.z<<4)+8-area.flag.getZ();return x*x+z*z;}));
+        }
+        void scanBlockEntities() {
+            int chunksChecked=0,positionsChecked=0;
+            for(Chunk chunk:chunks) {
+                if(++chunksChecked>64)return;
+                for(BlockPos pos:chunk.getTileEntityMap().keySet()) {
+                    if(++positionsChecked>4096)return;
+                    if(area.contains(area.dimension,pos))record(pos,chunk.getBlockState(pos));
+                }
+                if(satisfied())return;
+            }
+        }
+        boolean satisfied() {
+            for(Map.Entry<Block,Integer> required:needed.entrySet()) {
+                Set<BlockPos> positions=found.get(required.getKey());
+                positions.removeIf(pos->!validWitness(world,area,pos,required.getKey()));
+                if(positions.size()<required.getValue())return false;
+            }
+            return true;
+        }
+        void finish() {complete=true;completed=clock;}
+        void step() {
+            while(chunkIndex<chunks.size()) {
+                Chunk chunk=chunks.get(chunkIndex);
+                if(world.getChunkProvider().getLoadedChunk(chunk.x,chunk.z)!=chunk) {chunkIndex++;sectionIndex=0;continue;}
+                ExtendedBlockStorage[] sections=chunk.getBlockStorageArray();
+                if(sectionIndex>=sections.length) {chunkIndex++;sectionIndex=0;continue;}
+                ExtendedBlockStorage section=sections[sectionIndex++];
+                if(section!=null&&!section.isEmpty()&&mayContain(section,needed)) {
+                    int minX=Math.max(0,area.minX()-(chunk.x<<4)),maxX=Math.min(15,area.maxX()-(chunk.x<<4));
+                    int minZ=Math.max(0,area.minZ()-(chunk.z<<4)),maxZ=Math.min(15,area.maxZ()-(chunk.z<<4));
+                    for(int y=0;y<16;y++)for(int z=minZ;z<=maxZ;z++)for(int x=minX;x<=maxX;x++) {
+                        IBlockState state=section.get(x,y,z);Block block=state.getBlock();
+                        if(needed.containsKey(block)&&found.get(block).size()<needed.get(block))record(new BlockPos((chunk.x<<4)+x,section.getYLocation()+y,(chunk.z<<4)+z),state);
+                    }
+                    if(satisfied())finish();
+                }
+                return;
+            }
+            finish();
+        }
+        void record(BlockPos pos,IBlockState state) {
+            Block block=state.getBlock();Set<BlockPos> positions=found.get(block);
+            if(positions!=null&&positions.size()<needed.get(block)&&validWitness(world,area,pos,block))positions.add(pos.toImmutable());
+        }
+        String missingMessage() {
+            for(Map.Entry<Block,Integer> required:needed.entrySet()) {
+                int count=found.get(required.getKey()).size();
+                if(count<required.getValue())return "Required block inside proposed settlement: "+required.getKey().getRegistryName()+" ("+count+"/"+required.getValue()+" found in loaded chunks).";
+            }
+            return "Required blocks changed; try placing the settlement again.";
+        }
+    }
+
+    /** Packet palettes avoid inspecting all 4096 positions in sections with no matching block. */
+    private static boolean mayContain(ExtendedBlockStorage section,Map<Block,Integer> needed) {
+        PacketBuffer buffer=new PacketBuffer(Unpooled.buffer());
+        try {
+            section.getData().write(buffer);int bits=buffer.readUnsignedByte();
+            if(bits>8)return true;
+            int paletteSize=buffer.readVarInt();
+            for(int i=0;i<paletteSize;i++) {IBlockState state=Block.BLOCK_STATE_IDS.getByValue(buffer.readVarInt());if(state!=null&&needed.containsKey(state.getBlock()))return true;}
+            return false;
+        } finally {buffer.release();}
+    }
+
+    private static boolean validWitness(WorldServer world,WorldSettlement area,BlockPos pos,Block block) {
+        if(!area.contains(area.dimension,pos)||!world.isBlockLoaded(pos))return false;
+        IBlockState state=world.getBlockState(pos);
+        if(state.getBlock()!=block)return false;
+        if(!(block instanceof BlockBed))return true;
+        if(state.getValue(BlockBed.PART)!=BlockBed.EnumPartType.HEAD)return false;
+        BlockPos foot=pos.offset(state.getValue(BlockBed.FACING).getOpposite());
+        if(!area.contains(area.dimension,foot)||!world.isBlockLoaded(foot))return false;
+        IBlockState partner=world.getBlockState(foot);
+        return partner.getBlock()==block&&partner.getValue(BlockBed.PART)==BlockBed.EnumPartType.FOOT
+                &&partner.getValue(BlockBed.FACING)==state.getValue(BlockBed.FACING);
+    }
+}

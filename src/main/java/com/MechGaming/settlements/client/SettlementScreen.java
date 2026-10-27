@@ -19,13 +19,13 @@ import java.util.Map;
 /** Small vanilla GUI with server-authoritative actions; no inventory/container is opened. */
 @SideOnly(Side.CLIENT)
 public final class SettlementScreen extends GuiScreen {
-    private enum Page { HOME, INBOX, PROPOSE, CONFIRM, LEAVE, CONFIG, ZONES, ZONE, FEATURES, BLUEPRINT, WAR, WAR_OFFER, ROOM }
-    private static final String[] CONFIG_KEYS = { "radius", "requiredFlags", "requiredPlayers", "defaultAllowed", "protectClaims",
+    private enum Page { HOME, WORLD, SETTLEMENTS, INBOX, PROPOSE, CONFIRM, LEAVE, CONFIG, ZONES, ZONE, BLUEPRINT, WAR, WAR_OFFER, ROOM }
+    private static final String[] CONFIG_KEYS = { "worldSettlement", "onlyWorldSettlement", "showFlagCount", "respawnOnlyInSettlements", "worldSettlementSize", "worldSettlementSizeUnit", "worldSettlementMinimumPlayers", "worldSettlementFlags", "worldSettlementRequiredBlocks", "settlementRequiredBlocks", "radius", "requiredFlags", "requiredPlayers", "maxPlayers", "defaultAllowed", "protectClaims",
             "preventBuildOutsideZones", "decayOutsideZones", "advancedZoneSettings", "mobsAttackSettlement", "requireMobZone",
             "raidsWithoutRuin", "warsWithoutRuin", "spawnMinDistance", "spawnMaxDistance", "mobDestruction", "mobPlacement", "autoRepair",
             "enableNpcs", "maxNpcs", "maxBlueprintVolume", "raidWaves", "raidMobsPerWave", "raidRewardEmeralds",
             "firstSettlementDistance", "decaySeconds", "blacklist", "warGhostProtection" };
-    private static final String[] CONFIG_LABELS = { "Settlement radius", "Flags required", "Willing players required", "Unzoned land allowed",
+    private static final String[] CONFIG_LABELS = { "World Settlement", "Only World Settlement", "Show flag counts", "Bed respawns only inside settlements", "World size", "World size unit (settlements/blocks/chunks)", "Minimum online World players", "Shared World flags", "World required blocks (IDs/counts)", "Settlement required blocks (IDs/counts)", "Settlement radius", "Flags required", "Settlemates required", "Maximum Settlemates", "Unzoned land allowed",
             "Protect member claims", "Prevent building in restricted land", "Decay in restricted land", "Advanced per-zone settings",
             "Mobs attack settlements", "Require a mob spawning zone", "Raids without ruin", "Wars without ruin", "Minimum mob spawn distance",
             "Maximum mob spawn distance", "Raid mobs may destroy blocks", "Raid mobs may place blocks", "Repair using inventory materials",
@@ -50,6 +50,7 @@ public final class SettlementScreen extends GuiScreen {
     private float panelScale;
     private String status = "";
     private NBTTagCompound lastSnapshot;
+    private boolean submitted;
 
     private SettlementScreen(GuiScreen parent, Page page, NBTTagCompound selected, BlockPos position) {
         this.parent = parent;
@@ -71,13 +72,30 @@ public final class SettlementScreen extends GuiScreen {
 
     public static SettlementScreen home(GuiScreen parent) { return new SettlementScreen(parent, Page.HOME, null, null); }
     public static SettlementScreen home(GuiScreen parent, NBTTagCompound context) { return new SettlementScreen(parent, Page.HOME, context, null); }
+    public static SettlementScreen world(GuiScreen parent) { return new SettlementScreen(parent, Page.WORLD, null, null); }
     public static SettlementScreen config(GuiScreen parent) { return new SettlementScreen(parent, Page.CONFIG, null, null); }
     public static SettlementScreen zones(GuiScreen parent) { return new SettlementScreen(parent, Page.ZONES, null, null); }
     public static SettlementScreen zone(GuiScreen parent, NBTTagCompound zone) { return new SettlementScreen(parent, Page.ZONE, zone, null); }
-    public static SettlementScreen propose(BlockPos pos) { return new SettlementScreen(null, Page.PROPOSE, null, pos); }
+    public static SettlementScreen propose(BlockPos pos) { return propose(pos, false); }
+    public static SettlementScreen propose(BlockPos pos, boolean world) {
+        NBTTagCompound selection = new NBTTagCompound();
+        selection.setBoolean("world", world);
+        return new SettlementScreen(null, Page.PROPOSE, selection, pos);
+    }
+    public boolean isProposalScreen() { return page == Page.PROPOSE; }
+    public boolean isWorldProposal() { return isProposalScreen() && selected.getBoolean("world"); }
 
     @Override
     public void initGui() {
+        if (page == Page.WORLD && state.worldPending()) {
+            mc.displayGuiScreen(null);
+            ClientEvents.equipPlanner(0);
+            return;
+        }
+        if (page == Page.WORLD && !state.insideWorld()) {
+            mc.displayGuiScreen(null);
+            return;
+        }
         rememberFields();
         buttonList.clear();
         actions.clear();
@@ -93,6 +111,8 @@ public final class SettlementScreen extends GuiScreen {
         button(left, height - 29, 95, "Back", () -> mc.displayGuiScreen(parent));
         switch (page) {
             case HOME: homePage(); break;
+            case WORLD: worldPage(); break;
+            case SETTLEMENTS: settlementsPage(); break;
             case INBOX: inboxPage(); break;
             case PROPOSE: proposePage(); break;
             case CONFIRM: confirmPage(); break;
@@ -100,7 +120,6 @@ public final class SettlementScreen extends GuiScreen {
             case CONFIG: configPage(); break;
             case ZONES: zonesPage(); break;
             case ZONE: zonePage(); break;
-            case FEATURES: featuresPage(); break;
             case BLUEPRINT: blueprintPage(); break;
             case WAR: warPage(); break;
             case WAR_OFFER: warOfferPage(); break;
@@ -109,63 +128,115 @@ public final class SettlementScreen extends GuiScreen {
         }
     }
 
+    private static final class HomeAction {
+        final String label;
+        final Runnable run;
+        HomeAction(String label, Runnable run) { this.label = label; this.run = run; }
+    }
+
     private void homePage() {
         NBTTagCompound affiliation = selected.hasNoTags() ? state.affiliation() : ClientState.byId(state.entries(), selected.getString("id"));
-        NBTTagCompound owned = affiliation.getBoolean("owned") && !affiliation.getBoolean("proposal") ? affiliation : new NBTTagCompound();
-        boolean visitor = !affiliation.hasNoTags() && !affiliation.getBoolean("proposal")
-                && !affiliation.getBoolean("member") && !affiliation.getBoolean("owned");
-        lines.add(affiliation.hasNoTags() ? selected.hasNoTags() ? "You do not belong to a settlement yet." : "This settlement is no longer available."
-                : (affiliation.getBoolean("proposal") ? "Your proposal: " : visitor ? "Settlement: " : "Your settlement: ") + affiliation.getString("name"));
-        if (status.isEmpty()) status = visitor ? "Owner: " + affiliation.getString("ownerName")
-                : "Outside a settlement, " + ClientEvents.PLANNER.getDisplayName() + " equips the flag planner.";
-        button(left, top + 30, 200, "Boundaries: " + (state.boundaries ? "shown" : "hidden"), () -> {
+        boolean established = !affiliation.hasNoTags() && !affiliation.getBoolean("proposal");
+        boolean owner = established && affiliation.getBoolean("owned");
+        boolean member = established && (owner || affiliation.getBoolean("member"));
+        lines.add(affiliation.hasNoTags() ? "You do not belong to a settlement yet."
+                : (affiliation.getBoolean("proposal") ? "Proposal: " : "Settlement: ") + affiliation.getString("name"));
+        List<HomeAction> options = new ArrayList<>();
+        options.add(new HomeAction("Boundaries: " + (state.boundaries ? "shown" : "hidden"), () -> {
+            state.boundaries = !state.boundaries;
+            initGui();
+        }));
+        options.add(new HomeAction("Refresh", () -> state.send("sync", "")));
+        if (owner) {
+            options.add(new HomeAction("Inbox (" + affiliation.getTagList("requests", 10).tagCount() + ")",
+                    () -> mc.displayGuiScreen(new SettlementScreen(this, Page.INBOX, affiliation, null))));
+            options.add(new HomeAction("Accepting: " + (affiliation.getBoolean("accepting") ? "yes" : "no"),
+                    () -> state.send("accepting", BlockPos.ORIGIN, affiliation.getBoolean("accepting") ? 0 : 1, "", settlementPayload(affiliation))));
+            options.add(new HomeAction("Disband settlement...", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.CONFIRM, affiliation, null))));
+        } else if (member) {
+            options.add(new HomeAction("Leave settlement...", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.LEAVE, affiliation, null))));
+        } else if (established) {
+            NBTTagCompound membership = state.affiliation();
+            boolean alreadyMember = !membership.hasNoTags() && !membership.getBoolean("proposal");
+            String label = alreadyMember ? "Already in another settlement" : affiliation.getBoolean("full") ? "Can't join, settlement full"
+                    : affiliation.getBoolean("accepting") ? "Become Settlemate" : "Closed to membership requests";
+            options.add(new HomeAction(label, () -> {
+                if (!alreadyMember && !affiliation.getBoolean("full") && affiliation.getBoolean("accepting")) {
+                    mc.displayGuiScreen(null);
+                    ClientEvents.equipPlanner(1);
+                }
+            }));
+        } else if (affiliation.getBoolean("proposal") && affiliation.getBoolean("owned")) {
+            options.add(new HomeAction("Cancel my proposal", () -> state.send("cancel", "")));
+        }
+        if (member) {
+            NBTTagCompound enabled = state.snapshot().getCompoundTag("featureFlags");
+            if (enabled.getBoolean("autoRepair")) options.add(new HomeAction("Blueprints and repair",
+                    () -> mc.displayGuiScreen(new SettlementScreen(this, Page.BLUEPRINT, affiliation, null))));
+            if (enabled.getBoolean("enableNpcs")) options.add(new HomeAction("NPC rooms",
+                    () -> mc.displayGuiScreen(new SettlementScreen(this, Page.ROOM, affiliation, null))));
+            if (owner && enabled.getBoolean("mobsAttackSettlement")) {
+                options.add(new HomeAction("Start a defense raid", () -> homeFeature("feature_raid_start", affiliation)));
+                options.add(new HomeAction("Stop the current raid", () -> homeFeature("feature_raid_stop", affiliation)));
+            }
+            if (enabled.getBoolean("warsWithoutRuin")) options.add(new HomeAction("Wars without ruin",
+                    () -> mc.displayGuiScreen(new SettlementScreen(this, Page.WAR, affiliation, null))));
+        }
+        options.add(new HomeAction("Settlements", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.SETTLEMENTS, null, null))));
+        int perPage = Math.max(2, (height - top - 89) / 24 * 2);
+        if (index >= options.size()) index = 0;
+        for (int i = index; i < options.size() && i < index + perPage; i++) {
+            HomeAction option = options.get(i);
+            int cell = i - index;
+            button(left + cell % 2 * 210, top + 32 + cell / 2 * 24, 200, option.label, option.run);
+        }
+        pagination(options.size(), perPage);
+    }
+
+    private void homeFeature(String action, NBTTagCompound entry) {
+        state.send(action, mc.player.getPosition(), 0, "", settlementPayload(entry));
+        status = "Request sent.";
+    }
+
+    private void worldPage() {
+        NBTTagCompound world = state.snapshot().getCompoundTag("worldSettlement");
+        if (!state.snapshot().getBoolean("worldSettlementEnabled")) {
+            lines.add("World Settlement is disabled.");
+            return;
+        }
+        lines.add(world.getString("name"));
+        lines.add("Center: " + world.getInteger("x") + ", " + world.getInteger("z") + " | Dimension " + world.getInteger("dimension"));
+        int side = world.hasKey("sizeBlocks", 3) ? world.getInteger("sizeBlocks") : world.getInteger("radius") * 2 + 1;
+        lines.add("Boundary: " + side + " x " + side + " blocks");
+        if (!state.snapshot().getBoolean("onlyWorldSettlement")) lines.add("New settlements must fit within this boundary.");
+        if (state.snapshot().getBoolean("showFlagCount")) lines.add("Shared World flags: " + state.snapshot().getInteger("worldFlags"));
+        button(width / 2 - 100, top + 100, 200, "Boundaries: " + (state.boundaries ? "shown" : "hidden"), () -> {
             state.boundaries = !state.boundaries;
             initGui();
         });
-        button(left + 210, top + 30, 200, "Refresh from server", () -> state.send("sync", ""));
-        if (!owned.hasNoTags() && !owned.getBoolean("proposal")) {
-            button(left, top + 56, 200, "Inbox (" + owned.getTagList("requests", 10).tagCount() + ")",
-                    () -> mc.displayGuiScreen(new SettlementScreen(this, Page.INBOX, owned, null)));
-            button(left + 210, top + 56, 200, "Accepting: " + (owned.getBoolean("accepting") ? "yes" : "no"), () -> {
-                state.send("accepting", BlockPos.ORIGIN, owned.getBoolean("accepting") ? 0 : 1, "", settlementPayload(owned));
-            });
-            button(left, top + 82, 200, "Disband settlement...", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.CONFIRM, owned, null)));
-            button(left + 210, top + 82, 200, "Optional settlement systems", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.FEATURES, owned, null)));
-        } else if (!affiliation.hasNoTags() && !affiliation.getBoolean("proposal") && !visitor) {
-            button(left, top + 56, 200, "Leave settlement...", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.LEAVE, affiliation, null)));
-            button(left + 210, top + 56, 200, "Optional settlement systems", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.FEATURES, affiliation, null)));
-        } else if (affiliation.getBoolean("proposal") && affiliation.getBoolean("owned")) {
-            button(left, top + 56, 410, "Cancel my proposal", () -> state.send("cancel", ""));
-        } else if (visitor) {
-            NBTTagCompound membership = state.affiliation();
-            boolean alreadyMember = !membership.hasNoTags() && !membership.getBoolean("proposal");
-            String label = alreadyMember ? "You already belong to another settlement"
-                    : affiliation.getBoolean("accepting") ? "Request to join this settlement" : "Closed to membership requests";
-            button(left, top + 56, 410, label, () -> state.send("join", affiliation.getString("id")))
-                    .enabled = !alreadyMember && affiliation.getBoolean("accepting");
+    }
+
+    private void settlementsPage() {
+        List<NBTTagCompound> entries = new ArrayList<>();
+        for (int i = 0; i < state.entries().tagCount(); i++) {
+            NBTTagCompound entry = state.entries().getCompoundTagAt(i);
+            if (mc.player != null && entry.getInteger("dimension") == mc.player.dimension) entries.add(entry);
         }
-        if (state.operator()) {
-            button(left, top + 109, 200, "Server settings", () -> mc.displayGuiScreen(config(this)));
-            button(left + 210, top + 109, 200, "Edit zones", () -> mc.displayGuiScreen(zones(this)));
-        }
-        int y = top + 146;
-        NBTTagList entries = state.entries();
-        int available = Math.max(0, (height - y - 65) / 24);
-        for (int i = index; i < entries.tagCount() && i < index + available; i++) {
-            NBTTagCompound entry = entries.getCompoundTagAt(i);
-            if (mc.player != null && entry.getInteger("dimension") != mc.player.dimension) continue;
-            String kind = entry.getBoolean("proposal") ? "Proposed" : entry.getBoolean("accepting") ? "Open" : "Closed";
-            button(left, y, 410, entry.getString("name") + " | " + kind + " | " + entry.getInteger("players") + " players", () -> {
-                if (!entry.getBoolean("proposal")) {
+        if (entries.isEmpty()) lines.add("No settlements yet.");
+        for (int i = index; i < entries.size() && i < index + rows; i++) {
+            NBTTagCompound entry = entries.get(i);
+            String kind = entry.getBoolean("proposal") ? "Proposed" : entry.getBoolean("full") ? "Full" : "Established";
+            button(left, top + 16 + (i - index) * 25, 410, entry.getString("name") + " | " + kind, () -> {
+                if (entry.getBoolean("proposal")) state.send("support", entry.getString("id"));
+                else {
                     state.activeSettlementId = entry.getString("id");
                     if (entry.getBoolean("owned")) state.activeOwnedId = entry.getString("id");
                     state.send("sync", "");
                     mc.displayGuiScreen(home(parent, entry));
-                } else if (entry.getBoolean("proposal")) state.send("support", entry.getString("id"));
+                }
             });
-            y += 24;
         }
-        if (available > 0) pagination(entries.tagCount(), available);
+        pagination(entries.size(), rows);
     }
 
     private void inboxPage() {
@@ -183,16 +254,16 @@ public final class SettlementScreen extends GuiScreen {
     }
 
     private void proposePage() {
-        lines.add("Propose a settlement at " + position.getX() + ", " + position.getY() + ", " + position.getZ());
-        lines.add("The server checks zones, overlap, flags, and willing players.");
-        if (!values.containsKey("name")) values.put("name", mc.player.getName() + "'s Settlement");
-        field("name", left, top + 36, 410, 48);
+        lines.add("Settlement at " + position.getX() + ", " + position.getY() + ", " + position.getZ());
+        if (!values.containsKey("name")) values.put("name", isWorldProposal() ? "World Settlement" : mc.player.getName() + "'s Settlement");
+        field("name", left, top + 40, 410, 48);
         fields.get("name").setFocused(true);
-        button(left + 110, top + 65, 190, "Create proposal", () -> {
+        button(left + 110, top + 73, 190, "Place Settlement", () -> {
             rememberFields();
             String name = values.get("name").trim();
             if (name.isEmpty()) { status = "Enter a settlement name."; return; }
-            state.send("propose", position, 0, name, null);
+            submitted = true;
+            state.send("propose", position, 0, name, selected);
             mc.displayGuiScreen(null);
         });
     }
@@ -275,17 +346,6 @@ public final class SettlementScreen extends GuiScreen {
                 mc.displayGuiScreen(parent);
             } else status = "Click delete again to confirm.";
         });
-    }
-
-    private void featuresPage() {
-        lines.add("Optional systems follow the server's enabled settings.");
-        button(left, top + 34, 200, "Blueprints and repair", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.BLUEPRINT, selected, null)));
-        button(left + 210, top + 34, 200, "NPC rooms", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.ROOM, selected, null)));
-        button(left, top + 60, 200, "Start a defense raid", () -> feature("feature_raid_start"));
-        button(left + 210, top + 60, 200, "Stop the current raid", () -> feature("feature_raid_stop"));
-        button(left, top + 86, 410, "Wars without ruin", () -> mc.displayGuiScreen(new SettlementScreen(this, Page.WAR, selected, null)));
-        NBTTagCompound raid = state.features().getCompoundTag("raid");
-        if (!raid.hasNoTags()) status = "Raid wave " + raid.getInteger("wave") + "/" + raid.getInteger("waves") + ": " + raid.getInteger("remaining") + " enemies.";
     }
 
     private void blueprintPage() {
@@ -413,13 +473,15 @@ public final class SettlementScreen extends GuiScreen {
     }
 
     private static boolean isNumber(String key) {
-        return "radius".equals(key) || "requiredFlags".equals(key) || "requiredPlayers".equals(key)
+        return "radius".equals(key) || "worldSettlementSize".equals(key) || "worldSettlementFlags".equals(key) || "worldSettlementMinimumPlayers".equals(key)
+                || "requiredFlags".equals(key) || "requiredPlayers".equals(key) || "maxPlayers".equals(key)
                 || "spawnMinDistance".equals(key) || "spawnMaxDistance".equals(key) || "maxNpcs".equals(key)
                 || "maxBlueprintVolume".equals(key) || "raidWaves".equals(key) || "raidMobsPerWave".equals(key) || "raidRewardEmeralds".equals(key)
                 || "firstSettlementDistance".equals(key) || "decaySeconds".equals(key);
     }
 
-    private static boolean isText(String key) { return "blacklist".equals(key); }
+    private static boolean isText(String key) { return "blacklist".equals(key) || "worldSettlementSizeUnit".equals(key)
+            || "settlementRequiredBlocks".equals(key) || "worldSettlementRequiredBlocks".equals(key); }
 
     private void pagination(int total, int size) {
         if (total <= size) return;
@@ -499,13 +561,14 @@ public final class SettlementScreen extends GuiScreen {
     private String title() {
         switch (page) {
             case INBOX: return "Settlements - Inbox";
-            case PROPOSE: return "Settlements - New proposal";
+            case PROPOSE: return isWorldProposal() ? "Name World Settlement" : "Name Settlement";
+            case WORLD: return "World Settlement";
+            case SETTLEMENTS: return "Settlements";
             case CONFIRM: return "Settlements - Confirm disband";
             case LEAVE: return "Settlements - Confirm leaving";
             case CONFIG: return "Settlements - Server settings";
             case ZONES: return "Settlements - Zones";
             case ZONE: return "Settlements - Zone settings";
-            case FEATURES: return "Settlements - Optional systems";
             case BLUEPRINT: return "Settlements - Blueprints";
             case WAR: return "Settlements - Wars without ruin";
             case WAR_OFFER: return "Settlements - War offer terms";
@@ -516,8 +579,13 @@ public final class SettlementScreen extends GuiScreen {
 
     @Override
     public void updateScreen() {
+        if (page == Page.WORLD && !state.insideWorld()) {
+            mc.displayGuiScreen(null);
+            return;
+        }
         for (GuiTextField field : fields.values()) field.updateCursorCounter();
-        if (lastSnapshot != state.snapshot() && (page == Page.HOME || page == Page.INBOX || page == Page.ZONES || page == Page.FEATURES || page == Page.BLUEPRINT)) initGui();
+        if (lastSnapshot != state.snapshot() && (page == Page.HOME || page == Page.WORLD || page == Page.SETTLEMENTS
+                || page == Page.INBOX || page == Page.ZONES || page == Page.BLUEPRINT)) initGui();
     }
 
     private void formLabel(String text, int x, int y) {
@@ -538,7 +606,10 @@ public final class SettlementScreen extends GuiScreen {
     }
 
     @Override
-    public void onGuiClosed() { Keyboard.enableRepeatEvents(false); }
+    public void onGuiClosed() {
+        Keyboard.enableRepeatEvents(false);
+        if (isProposalScreen() && !submitted) state.send("cancel_draft", "");
+    }
 
     @Override
     public boolean doesGuiPauseGame() { return false; }

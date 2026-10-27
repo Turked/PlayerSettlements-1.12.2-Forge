@@ -29,8 +29,12 @@ public final class SettlementsDataGenerator {
         json("pack.mcmeta", object("pack", object("description", "Settlements resources by MechGaming", "pack_format", 3)));
 
         importFlagModel();
-        json("assets/settlements/blockstates/settlement_flag.json", object("variants", object("normal", object("model", "settlements:settlement_flag"))));
-        json("assets/settlements/models/item/settlement_flag.json", object("parent", "settlements:block/settlement_flag"));
+        json("assets/settlements/blockstates/settlement_flag.json", object("variants", object(
+            "world=false", object("model", "settlements:settlement_flag"),
+            "world=true", object("model", "settlements:world_settlement_flag"))));
+        json("assets/settlements/models/item/settlement_flag.json", object("parent", "settlements:block/settlement_flag",
+            "overrides", Arrays.asList(object("predicate", object("settlements:world_settlement", 1), "model", "settlements:item/world_settlement_flag"))));
+        json("assets/settlements/models/item/world_settlement_flag.json", object("parent", "settlements:block/world_settlement_flag"));
         json("assets/settlements/models/item/dev_tool.json", object("parent", "minecraft:item/generated", "textures", object("layer0", "minecraft:items/blaze_rod")));
         json("assets/settlements/recipes/settlement_flag.json", object(
             "type", "minecraft:crafting_shaped", "group", "settlements",
@@ -48,6 +52,7 @@ public final class SettlementsDataGenerator {
             + "key.categories.settlements=Settlements\n"
             + "key.settlements.planner=Settlements\n"
             + "key.settlements.boundaries=Show Settlement Boundaries\n"
+            + "key.settlements.world_menu=World Settlement Menu\n"
             + "settlements.key.planner=Settlements\n"
             + "settlements.key.boundaries=Show Settlement Boundaries\n";
         resources.put("assets/settlements/lang/en_us.lang", language);
@@ -77,6 +82,11 @@ public final class SettlementsDataGenerator {
         textures.addProperty("2", "settlements:blocks/flag_fabric");
         textures.addProperty("particle", "settlements:blocks/flag_fabric");
         resources.put("assets/settlements/models/block/settlement_flag.json",
+            new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(model) + "\n");
+        // The World variant reuses the supplied geometry and Minecraft's existing green wool.
+        textures.addProperty("2", "minecraft:blocks/wool_colored_green");
+        textures.addProperty("particle", "minecraft:blocks/wool_colored_green");
+        resources.put("assets/settlements/models/block/world_settlement_flag.json",
             new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(model) + "\n");
     }
 

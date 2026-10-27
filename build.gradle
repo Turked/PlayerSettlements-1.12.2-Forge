@@ -89,6 +89,42 @@ task runData {
     dependsOn generateResources
 }
 
+task pushToModpack {
+    group = 'settlements'
+    description = 'Build and copy the installable jar into the modpack selected by -PmodpackDir.'
+    dependsOn build
+    doLast {
+        def configuredDirectory = project.findProperty('modpackDir')
+        if (!configuredDirectory || configuredDirectory.toString().trim().isEmpty()) {
+            throw new GradleException('Set -PmodpackDir="path/to/your/modpack"; that folder must already contain mods/.')
+        }
+        File profileDirectory = project.file(configuredDirectory.toString()).canonicalFile
+        File modsDirectory = new File(profileDirectory, 'mods').canonicalFile
+        if (!profileDirectory.isDirectory() || !modsDirectory.isDirectory()) {
+            throw new GradleException('modpackDir must be an existing Minecraft profile containing a mods folder: ' + profileDirectory)
+        }
+        File installableJar = tasks.jar.archivePath
+        def olderJars = modsDirectory.listFiles().findAll {
+            it.isFile() && it.name.toLowerCase(java.util.Locale.ROOT).startsWith('settlements') &&
+                    it.name.endsWith('.jar') && it.name != installableJar.name
+        }
+        if (!olderJars.isEmpty()) {
+            throw new GradleException('Remove the older Settlements jar before pushing: ' + olderJars.collect { it.name }.join(', '))
+        }
+        project.copy {
+            from installableJar
+            into modsDirectory
+        }
+        logger.lifecycle('Installed ' + installableJar.name + ' into ' + modsDirectory)
+    }
+}
+
+tasks.create(name: 'push-to-modpack') {
+    group = 'settlements'
+    description = 'Alias for pushToModpack; set -PmodpackDir to your custom modpack folder.'
+    dependsOn pushToModpack
+}
+
 processResources {
     dependsOn generateResources
     // Artist-supplied overrides in src/main/resources take precedence.

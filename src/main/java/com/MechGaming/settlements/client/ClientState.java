@@ -2,6 +2,8 @@ package com.MechGaming.settlements.client;
 
 import com.MechGaming.settlements.Settlements;
 import com.MechGaming.settlements.network.ClientAction;
+import com.MechGaming.settlements.data.WorldSettlement;
+import com.MechGaming.settlements.registry.RegistryHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -28,6 +30,8 @@ public final class ClientState {
 
     public void accept(NBTTagCompound value) {
         state = value.copy();
+        slot = plannerSlot(slot);
+        if (state.getBoolean("onlyWorldSettlement") && state.getCompoundTag("worldSettlement").getBoolean("placed")) planner = false;
         Minecraft mc = Minecraft.getMinecraft();
         String open = state.getString("openGui");
         if (state.hasKey("selectedSettlement", 8)) {
@@ -35,7 +39,16 @@ public final class ClientState {
             NBTTagCompound selected = byId(entries(), activeSettlementId);
             if (selected.getBoolean("owned")) activeOwnedId = activeSettlementId;
         }
-        if ("settlement".equals(open) || "context".equals(open)) {
+        if ("propose".equals(open)) {
+            boolean physicalFlag = mc.player != null && (mc.player.getHeldItemMainhand().getItem() == RegistryHandler.FLAG_ITEM
+                    || mc.player.getHeldItemOffhand().getItem() == RegistryHandler.FLAG_ITEM);
+            if ((planner || physicalFlag) && mc.currentScreen == null) {
+                planner = false;
+                mc.displayGuiScreen(SettlementScreen.propose(BlockPos.fromLong(state.getLong("proposalPosition")), state.getBoolean("proposalWorld")));
+            } else send("cancel_draft", "");
+        } else if ("world".equals(open)) {
+            ClientEvents.openWorld();
+        } else if ("settlement".equals(open) || "context".equals(open)) {
             planner = false;
             mc.displayGuiScreen(SettlementScreen.home(null, state.hasKey("selectedSettlement", 8)
                     ? byId(entries(), activeSettlementId) : new NBTTagCompound()));
@@ -52,6 +65,14 @@ public final class ClientState {
     public NBTTagCompound snapshot() { return state; }
     public NBTTagCompound config() { return state.getCompoundTag("config"); }
     public NBTTagCompound features() { return state.getCompoundTag("features"); }
+    public boolean worldPending() { return state.getBoolean("worldSettlementEnabled") && !state.getCompoundTag("worldSettlement").getBoolean("placed"); }
+    public boolean insideWorld() {
+        Minecraft mc = Minecraft.getMinecraft();
+        return mc.player != null && state.getBoolean("worldSettlementEnabled")
+                && WorldSettlement.containsSnapshot(state.getCompoundTag("worldSettlement"), mc.player.dimension, mc.player.getPosition());
+    }
+    public int plannerSlots() { return state.getBoolean("onlyWorldSettlement") ? 1 : 2; }
+    public int plannerSlot(int requested) { return requested == 1 && plannerSlots() == 2 ? 1 : 0; }
     public boolean operator() { return state.getBoolean("operator"); }
     public NBTTagList entries() { return state.getTagList("entries", 10); }
     public NBTTagList zones() { return state.getTagList("zones", 10); }

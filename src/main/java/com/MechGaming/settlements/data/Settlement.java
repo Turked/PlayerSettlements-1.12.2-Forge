@@ -11,7 +11,7 @@ public final class Settlement {
     public String name = "Settlement";
     public int dimension, radius = 32;
     public BlockPos flag = BlockPos.ORIGIN;
-    public boolean accepting = true;
+    public boolean accepting = true, serverOwned;
     public long created;
     public final Set<UUID> members = new LinkedHashSet<>();
     public final Map<UUID, String> requests = new LinkedHashMap<>(), memberNames = new LinkedHashMap<>();
@@ -24,8 +24,8 @@ public final class Settlement {
         NBTTagCompound n = new NBTTagCompound();
         n.setUniqueId("id", id); n.setUniqueId("owner", owner); n.setString("name", name);
         n.setInteger("dimension", dimension); n.setLong("flag", flag.toLong()); n.setInteger("radius", radius);
-        n.setBoolean("accepting", accepting); n.setLong("created", created);
-        Map<UUID,String> allMembers=new LinkedHashMap<>(memberNames);for(UUID member:members)allMembers.putIfAbsent(member,"Player");allMembers.putIfAbsent(owner,"Owner");
+        n.setBoolean("accepting", accepting); n.setBoolean("serverOwned", serverOwned); n.setLong("created", created);
+        Map<UUID,String> allMembers=new LinkedHashMap<>(memberNames);for(UUID member:members)allMembers.putIfAbsent(member,"Player");if(!serverOwned)allMembers.putIfAbsent(owner,"Owner");
         n.setTag("members", writeNames(allMembers)); n.setTag("requests", writeNames(requests));
         return n;
     }
@@ -33,9 +33,9 @@ public final class Settlement {
         if(!n.hasUniqueId("id")||!n.hasUniqueId("owner"))throw new IllegalArgumentException("Settlement is missing its identity or owner");
         Settlement s = new Settlement(); s.id=n.getUniqueId("id"); s.owner=n.getUniqueId("owner");
         s.name=n.getString("name"); s.dimension=n.getInteger("dimension"); s.flag=BlockPos.fromLong(n.getLong("flag"));
-        s.radius=Math.max(1, Math.min(256,n.getInteger("radius"))); s.accepting=n.getBoolean("accepting"); s.created=n.getLong("created");
+        s.radius=Math.max(1, Math.min(256,n.getInteger("radius"))); s.accepting=n.getBoolean("accepting"); s.serverOwned=n.getBoolean("serverOwned"); s.created=n.getLong("created");
         readNames(n.getTagList("members",10),s.memberNames); s.members.addAll(s.memberNames.keySet());
-        s.members.add(s.owner); s.memberNames.putIfAbsent(s.owner,"Owner");
+        if(!s.serverOwned){s.members.add(s.owner); s.memberNames.putIfAbsent(s.owner,"Owner");}
         readNames(n.getTagList("requests",10),s.requests); return s;
     }
     public static NBTTagList writeNames(Map<UUID,String> names) {

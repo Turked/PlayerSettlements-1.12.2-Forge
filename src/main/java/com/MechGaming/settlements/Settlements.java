@@ -2,7 +2,9 @@ package com.MechGaming.settlements;
 
 import com.MechGaming.settlements.command.SettlementCommand;
 import com.MechGaming.settlements.common.CommonProxy;
+import com.MechGaming.settlements.common.BedRespawnEvents;
 import com.MechGaming.settlements.common.CoreEvents;
+import com.MechGaming.settlements.common.PlannerTracker;
 import com.MechGaming.settlements.common.SettlementService;
 import com.MechGaming.settlements.config.SettlementConfig;
 import com.MechGaming.settlements.features.FeatureEvents;
@@ -10,6 +12,9 @@ import com.MechGaming.settlements.features.FeatureService;
 import com.MechGaming.settlements.features.EntitySettler;
 import com.MechGaming.settlements.network.ClientAction;
 import com.MechGaming.settlements.network.StateMessage;
+import com.MechGaming.settlements.network.PlannerSelection;
+import com.MechGaming.settlements.network.PlannerAppearance;
+import com.MechGaming.settlements.network.PlanningPreviewMessage;
 import com.MechGaming.settlements.registry.RegistryHandler;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.util.ResourceLocation;
@@ -50,8 +55,13 @@ public class Settlements {
                 "settler", 0, INSTANCE, 64, 3, true);
         NETWORK.registerMessage(ClientAction.Handler.class, ClientAction.class, 0, Side.SERVER);
         NETWORK.registerMessage(StateMessage.Handler.class, StateMessage.class, 1, Side.CLIENT);
+        NETWORK.registerMessage(PlannerSelection.Handler.class, PlannerSelection.class, 2, Side.SERVER);
+        NETWORK.registerMessage(PlannerAppearance.Handler.class, PlannerAppearance.class, 3, Side.CLIENT);
+        NETWORK.registerMessage(PlanningPreviewMessage.Handler.class, PlanningPreviewMessage.class, 4, Side.CLIENT);
         MinecraftForge.EVENT_BUS.register(RegistryHandler.class);
         MinecraftForge.EVENT_BUS.register(new CoreEvents());
+        MinecraftForge.EVENT_BUS.register(new BedRespawnEvents());
+        MinecraftForge.EVENT_BUS.register(new PlannerTracker());
         MinecraftForge.EVENT_BUS.register(new FeatureEvents());
         PROXY.preInit();
     }

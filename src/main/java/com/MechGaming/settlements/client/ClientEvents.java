@@ -20,6 +20,8 @@ import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderSpecificHandEvent;
+import net.minecraftforge.client.settings.KeyConflictContext;
+import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.fml.common.eventhandler.EventPriority;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -35,10 +37,13 @@ import org.lwjgl.input.Keyboard;
 public final class ClientEvents {
     public static final KeyBinding PLANNER = new KeyBinding("key.settlements.planner", Keyboard.KEY_K, "key.categories.settlements");
     public static final KeyBinding BOUNDARIES = new KeyBinding("key.settlements.boundaries", Keyboard.KEY_J, "key.categories.settlements");
+    public static final KeyBinding WORLD_MENU = new KeyBinding("key.settlements.world_menu", KeyConflictContext.IN_GAME,
+            KeyModifier.SHIFT, Keyboard.KEY_K, "key.categories.settlements");
     private final Minecraft mc = Minecraft.getMinecraft();
     private final ClientState state = ClientState.INSTANCE;
     private int ticks;
     private int suppressedDrop = Integer.MIN_VALUE;
+    private Boolean heldTooltips;
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void key(InputEvent.KeyInputEvent event) {
@@ -56,8 +61,24 @@ public final class ClientEvents {
             if (state.boundaries) state.send("sync", "");
             mc.player.sendStatusMessage(new TextComponentString("Settlement boundaries: " + (state.boundaries ? "shown" : "hidden")), true);
         }
-        if (PLANNER.isActiveAndMatches(code)) {
-            NBTTagCompound here = state.entryAt(mc.player.getPosition());
+        boolean worldMenu = WORLD_MENU.isActiveAndMatches(code) || code == PLANNER.getKeyCode()
+                && (mc.gameSettings.keyBindSneak.isKeyDown() || net.minecraft.client.gui.GuiScreen.isCtrlKeyDown());
+        if (worldMenu && state.snapshot().getBoolean("worldSettlementEnabled")) {
+            openWorld();
+            return;
+        }
+        if (PLANNER.isActiveAndMatches(code) || worldMenu) {
+            NBTTagCompound shared = state.snapshot().getCompoundTag("worldSettlement");
+            boolean onlyWorld = state.snapshot().getBoolean("onlyWorldSettlement");
+            if (state.snapshot().getBoolean("worldSettlementEnabled") && shared.getBoolean("placed")) {
+                if (!state.insideWorld()) WorldSettlementGuide.start(shared);
+                if (onlyWorld) {
+                    state.planner = false;
+                    if (state.insideWorld()) openWorld();
+                    return;
+                }
+            }
+            NBTTagCompound here = onlyWorld ? new NBTTagCompound() : state.entryAt(mc.player.getPosition());
             if (!here.hasNoTags() && !here.getBoolean("proposal")) {
                 state.planner = false;
                 state.activeSettlementId = here.getString("id");
@@ -67,12 +88,7 @@ public final class ClientEvents {
             } else if (state.planner) {
                 state.planner = false;
             } else {
-                state.planner = true;
-                state.slot = 0;
-                state.inventoryHash = inventoryHash();
-                state.dimension = mc.player.dimension;
-                state.world = mc.world;
-                state.send("sync", "");
+                equipPlanner(0);
                 suppressPlannerActions();
             }
             return;
@@ -90,7 +106,7 @@ public final class ClientEvents {
                 KeyBinding binding = mc.gameSettings.keyBindsHotbar[i];
                 if (binding.isActiveAndMatches(code)) {
                     if (i < 2) {
-                        state.slot = i;
+                        state.slot = state.plannerSlot(i);
                         clear(binding);
                     } else state.planner = false;
                 }
@@ -107,7 +123,7 @@ public final class ClientEvents {
     public void mouse(MouseEvent event) {
         if (!state.planner || mc.player == null || mc.currentScreen != null) return;
         if (event.getDwheel() != 0) {
-            state.slot = 1 - state.slot;
+            state.slot = state.plannerSlot(1 - state.slot);
             event.setCanceled(true);
         }
         if (event.getButton() == 0 || event.getButton() == 1) {
@@ -126,29 +142,38 @@ public final class ClientEvents {
         RayTraceResult hit = mc.objectMouseOver;
         BlockPos target = hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK ? hit.getBlockPos() : mc.player.getPosition();
         if (state.slot == 0) {
-            if (hit == null || hit.typeOfHit != RayTraceResult.Type.BLOCK) {
-                mc.player.sendStatusMessage(new TextComponentString("Look at the ground to propose a settlement."), true);
-                return;
-            }
-            target = target.offset(hit.sideHit);
-            state.planner = false;
-            mc.displayGuiScreen(SettlementScreen.propose(target));
+            if (hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK
+                    && !mc.world.getBlockState(target).getBlock().isReplaceable(mc.world, target)) target = target.up();
+            state.send("prepare_proposal", target, 0, "", null);
         } else {
-            NBTTagCompound entry = state.entryAt(target);
-            if (entry.hasNoTags()) entry = state.entryAt(mc.player.getPosition());
+            NBTTagCompound entry = plannerTarget();
             if (entry.hasNoTags()) {
-                mc.player.sendStatusMessage(new TextComponentString("Stand in or look at a settlement boundary to support or request entry."), true);
+                mc.player.sendStatusMessage(new TextComponentString("Look at or stand in Settlement"), true);
             } else if (entry.getBoolean("proposal")) {
                 state.send("support", entry.getString("id"));
+            } else if (entry.getBoolean("full")) {
+                mc.player.sendStatusMessage(new TextComponentString("Can't join, settlement full"), true);
             } else {
                 state.send("join", entry.getString("id"));
             }
         }
     }
 
+    private NBTTagCompound plannerTarget() {
+        RayTraceResult hit = mc.objectMouseOver;
+        NBTTagCompound live = hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK
+                ? PlanningPreviews.at(hit.getBlockPos()) : new NBTTagCompound();
+        if (live.hasNoTags()) live = PlanningPreviews.at(mc.player.getPosition());
+        if (!live.hasNoTags()) return live;
+        NBTTagCompound entry = hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK
+                ? state.entryAt(hit.getBlockPos()) : new NBTTagCompound();
+        return entry.hasNoTags() ? state.entryAt(mc.player.getPosition()) : entry;
+    }
+
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        restoreTooltips();
         if (mc.player == null || mc.world == null) {
             if (state.world != null) state.clear();
             suppressedDrop = Integer.MIN_VALUE;
@@ -185,7 +210,41 @@ public final class ClientEvents {
     @SubscribeEvent
     public void disconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) { mc.addScheduledTask(state::clear); }
 
-    private int inventoryHash() {
+    public static void equipPlanner(int slot) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null || mc.world == null || mc.player.isDead || mc.player.isSpectator()) return;
+        ClientState state = ClientState.INSTANCE;
+        if (state.snapshot().getBoolean("onlyWorldSettlement") && state.snapshot().getCompoundTag("worldSettlement").getBoolean("placed")) {
+            state.planner = false;
+            openWorld();
+            return;
+        }
+        state.planner = true;
+        state.slot = state.plannerSlot(slot);
+        state.inventoryHash = inventoryHash();
+        state.dimension = mc.player.dimension;
+        state.world = mc.world;
+        state.send("sync", "");
+    }
+
+    public static void openWorld() {
+        Minecraft mc = Minecraft.getMinecraft();
+        ClientState state = ClientState.INSTANCE;
+        if (state.worldPending()) {
+            mc.displayGuiScreen(null);
+            equipPlanner(0);
+        } else {
+            state.planner = false;
+            if (state.insideWorld()) {
+                WorldSettlementGuide.clear();
+                state.send("sync", "");
+                mc.displayGuiScreen(SettlementScreen.world(null));
+            } else WorldSettlementGuide.start(state.snapshot().getCompoundTag("worldSettlement"));
+        }
+    }
+
+    private static int inventoryHash() {
+        Minecraft mc = Minecraft.getMinecraft();
         int result = mc.player.inventory.currentItem;
         for (int i = 0; i < mc.player.inventory.getSizeInventory(); i++) {
             ItemStack stack = mc.player.inventory.getStackInSlot(i);
@@ -211,6 +270,10 @@ public final class ClientEvents {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void hideVanilla(RenderGameOverlayEvent.Pre event) {
         if (!state.planner) return;
+        if (event.getType() == RenderGameOverlayEvent.ElementType.ALL && heldTooltips == null) {
+            heldTooltips = mc.gameSettings.heldItemTooltips;
+            mc.gameSettings.heldItemTooltips = false;
+        }
         switch (event.getType()) {
             case HOTBAR: case HEALTH: case ARMOR: case FOOD: case EXPERIENCE: case HEALTHMOUNT: case JUMPBAR:
                 event.setCanceled(true);
@@ -219,67 +282,82 @@ public final class ClientEvents {
         }
     }
 
+    @SubscribeEvent
+    public void plannerChat(RenderGameOverlayEvent.Chat event) {
+        if (state.planner) event.setPosY(Math.min(event.getPosY(), event.getResolution().getScaledHeight() - 86));
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGH)
     public void plannerHand(RenderSpecificHandEvent event) {
         if (!state.planner || mc.player == null) return;
         event.setCanceled(true);
         if (event.getHand() != EnumHand.MAIN_HAND) return;
-        Item flag = ForgeRegistries.ITEMS.getValue(new ResourceLocation(Settlements.MODID, "settlement_flag"));
-        Item placeholder = state.slot == 0 ? flag == null ? Items.PAPER : flag : Items.LEATHER;
         // This overload renders a supplied stack directly; it does not re-fire the hand event
         // or change the inventory/equipped stack used by the game and other mods.
         mc.getItemRenderer().renderItemInFirstPerson(mc.player, event.getPartialTicks(), event.getInterpolatedPitch(),
-                EnumHand.MAIN_HAND, 0, new ItemStack(placeholder), 0);
+                EnumHand.MAIN_HAND, 0, state.slot == 0 ? PlannerTools.flagStack() : new ItemStack(Items.LEATHER), 0);
     }
 
     @SubscribeEvent
     public void hud(RenderGameOverlayEvent.Post event) {
-        if (event.getType() != RenderGameOverlayEvent.ElementType.ALL || mc.player == null || mc.gameSettings.hideGUI) return;
+        if (event.getType() != RenderGameOverlayEvent.ElementType.ALL) return;
+        restoreTooltips();
+        if (mc.player == null || mc.gameSettings.hideGUI) return;
         ScaledResolution res = event.getResolution();
-        if (state.boundaries && !state.planner) {
-            String line = "Settlements: green allowed | red restricted | gray claims | gold proposals";
-            mc.fontRenderer.drawStringWithShadow(line, 5, 5, 0xDDDDDD);
-        }
         if (!state.planner) return;
         int x = res.getScaledWidth() / 2;
-        int y = res.getScaledHeight() - 29;
-        Gui.drawRect(x - 30, y - 3, x + 30, y + 23, 0xCC101418);
-        Gui.drawRect(x - 28 + state.slot * 28, y - 2, x - 3 + state.slot * 28, y + 22, 0xCCB4A66B);
-        Item flag = ForgeRegistries.ITEMS.getValue(new ResourceLocation(Settlements.MODID, "settlement_flag"));
+        int y = res.getScaledHeight() - 30;
+        // One or two 24-pixel slots, with two-pixel padding on every edge and between slots.
+        int slots = state.plannerSlots();
+        int left = x - (slots * 26 + 2) / 2;
+        Gui.drawRect(left, y - 3, left + slots * 26 + 2, y + 25, 0xCC101418);
+        Gui.drawRect(left + 2 + state.slot * 26, y - 1, left + 26 + state.slot * 26, y + 23, 0xCCB4A66B);
         RenderHelper.enableGUIStandardItemLighting();
         GlStateManager.enableDepth();
-        mc.getRenderItem().renderItemAndEffectIntoGUI(new ItemStack(flag == null ? Items.PAPER : flag), x - 24, y + 2);
+        mc.getRenderItem().renderItemAndEffectIntoGUI(PlannerTools.flagStack(), left + 6, y + 3);
         // Vanilla glove-like leather is a replaceable visual placeholder for the raised hand.
-        mc.getRenderItem().renderItemAndEffectIntoGUI(new ItemStack(Items.LEATHER), x + 4, y + 2);
+        if (slots == 2) mc.getRenderItem().renderItemAndEffectIntoGUI(new ItemStack(Items.LEATHER), left + 32, y + 3);
         RenderHelper.disableStandardItemLighting();
         GlStateManager.disableDepth();
-        drawCentered(state.slot == 0 ? "1: Settlement flag" : "2: Raise hand", x, y - 15, 0xFFFFFF);
-        NBTTagCompound entry = state.entryAt(mc.player.getPosition());
+        NBTTagCompound entry = plannerTarget();
+        boolean worldFlag = state.worldPending();
+        drawCentered(state.slot == 0 ? worldFlag ? "Right click: Place World Settlement" : "Right click: Place Settlement"
+                : "Right click: Become Settlemate", x, y - 29, 0xBBBBBB);
         if (state.slot == 0) {
-            int flags = 0;
-            for (int i = 0; i < mc.player.inventory.getSizeInventory(); i++) {
-                ItemStack stack = mc.player.inventory.getStackInSlot(i);
-                if (stack.getItem() == flag) flags += stack.getCount();
-            }
-            int required = state.snapshot().getInteger("requiredFlags");
-            int supporters = entry.getBoolean("proposal") ? entry.getInteger("players") : 1;
-            int people = state.snapshot().getInteger("requiredPlayers");
-            drawCentered("Flags " + flags + "/" + required + "    Willing players " + supporters + "/" + people + " minimum", x, y - 29,
+            int flags = state.snapshot().getInteger(worldFlag ? "worldFlags" : "flags");
+            int required = state.snapshot().getInteger(worldFlag ? "requiredWorldFlags" : "requiredFlags");
+            NBTTagCompound own = PlanningPreviews.own();
+            int supporters = own.hasNoTags() ? 1 : own.getInteger("players");
+            int people = worldFlag ? Math.max(state.snapshot().getInteger("onlinePlayers"), state.snapshot().getInteger("worldSettlementMinimumPlayers"))
+                    : state.snapshot().getInteger("requiredPlayers");
+            String flagCount = state.snapshot().getBoolean("showFlagCount")
+                    ? (worldFlag ? "World flags " : "Flags ") + flags + "/" + required + "    " : "";
+            drawCentered(flagCount + (worldFlag ? "Players in zone " : "Settlemates ") + supporters + "/" + people, x, y - 16,
                     flags >= required && supporters >= people ? 0x85E68A : 0xF3CD83);
-        } else if (!entry.hasNoTags()) {
-            drawCentered(entry.getString("name") + " - " + (entry.getBoolean("proposal") ? "proposed: " + entry.getInteger("players") + " willing"
-                    : entry.getBoolean("accepting") ? "accepting requests" : "closed to requests"), x, y - 29,
-                    entry.getBoolean("member") || entry.getBoolean("owned") ? 0x85E68A : 0xDDDDDD);
-        } else drawCentered("Look at a boundary or stand inside it to support / request entry", x, y - 29, 0xDDDDDD);
-        drawCentered("Right click: " + (state.slot == 0 ? "propose" : "support / join") + "  |  1 / 2 or wheel: slot  |  "
-                + PLANNER.getDisplayName() + (entry.hasNoTags() || entry.getBoolean("proposal") ? ": exit" : ": settlement menu"), x, y - 42, 0xBBBBBB);
-        if (state.boundaries) drawCentered("Green allowed / red restricted / gray claims / gold proposals; unzoned land "
-                + (state.snapshot().getBoolean("defaultAllowed") ? "allowed" : "restricted"), x, y - 55, 0xBBBBBB);
+        } else {
+            String action = entry.hasNoTags() ? "Look at or stand in Settlement"
+                    : entry.getBoolean("proposal") ? "Support Settlement"
+                    : entry.getBoolean("full") ? "Can't join, settlement full" : "Join Settlement";
+            drawCentered(action, x, y - 16, entry.getBoolean("full") ? 0xEF7777 : 0xDDDDDD);
+        }
         GlStateManager.enableDepth();
         GlStateManager.color(1, 1, 1, 1);
     }
 
+    private void restoreTooltips() {
+        if (heldTooltips != null) {
+            mc.gameSettings.heldItemTooltips = heldTooltips;
+            heldTooltips = null;
+        }
+    }
+
     private void drawCentered(String text, int x, int y, int color) {
-        mc.fontRenderer.drawStringWithShadow(text, x - mc.fontRenderer.getStringWidth(text) / 2F, y, color);
+        int width = mc.fontRenderer.getStringWidth(text);
+        float scale = Math.min(1F, (new ScaledResolution(mc).getScaledWidth() - 16F) / Math.max(1, width));
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(x, y, 0);
+        GlStateManager.scale(scale, scale, 1);
+        mc.fontRenderer.drawStringWithShadow(text, -width / 2F, 0, color);
+        GlStateManager.popMatrix();
     }
 }

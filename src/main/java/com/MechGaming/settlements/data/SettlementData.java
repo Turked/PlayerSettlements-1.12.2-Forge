@@ -11,6 +11,9 @@ public final class SettlementData extends WorldSavedData {
     public final List<Settlement> settlements=new ArrayList<>();
     public final List<Proposal> proposals=new ArrayList<>();
     public final List<Zone> zones=new ArrayList<>();
+    public WorldSettlement worldSettlement;
+    /** Shared World Settlement flags spent by this server, independent of every player's flags. */
+    public int worldFlagsUsed;
     /** Deferred decay entries, persisted so a restart cannot bypass zone rules. */
     public final List<NBTTagCompound> decay=new ArrayList<>();
     public SettlementData(){super(KEY);}
@@ -21,8 +24,16 @@ public final class SettlementData extends WorldSavedData {
         SettlementData d=(SettlementData)storage.getOrLoadData(SettlementData.class,KEY);
         if(d==null){d=new SettlementData();storage.setData(KEY,d);d.markDirty();}return d;
     }
+    public int remainingWorldFlags(int allowance){return Math.max(0,Math.max(0,allowance)-Math.max(0,worldFlagsUsed));}
+    /** A failed debit leaves the shared pool unchanged. Call only after a World flag is placed. */
+    public boolean consumeWorldFlag(int allowance){
+        if(remainingWorldFlags(allowance)<1)return false;
+        worldFlagsUsed=Math.max(0,worldFlagsUsed)+1;markDirty();return true;
+    }
     @Override public void readFromNBT(NBTTagCompound n){
-        settlements.clear();proposals.clear();zones.clear();decay.clear();
+        settlements.clear();proposals.clear();zones.clear();decay.clear();worldSettlement=null;worldFlagsUsed=0;
+        if(n.hasKey("worldSettlement",10))try{worldSettlement=WorldSettlement.read(n.getCompoundTag("worldSettlement"));}catch(IllegalArgumentException ex){warn("World Settlement",0,ex);}
+        worldFlagsUsed=n.hasKey("worldFlagsUsed",3)?Math.max(0,n.getInteger("worldFlagsUsed")):(worldSettlement==null?0:1);
         NBTTagList a=n.getTagList("settlements",10);for(int i=0;i<a.tagCount()&&i<2048;i++)try{settlements.add(Settlement.read(a.getCompoundTagAt(i)));}catch(IllegalArgumentException ex){warn("settlement",i,ex);}
         a=n.getTagList("proposals",10);for(int i=0;i<a.tagCount()&&i<2048;i++)try{proposals.add(Proposal.read(a.getCompoundTagAt(i)));}catch(IllegalArgumentException ex){warn("proposal",i,ex);}
         a=n.getTagList("zones",10);for(int i=0;i<a.tagCount()&&i<2048;i++)try{zones.add(Zone.read(a.getCompoundTagAt(i)));}catch(IllegalArgumentException ex){warn("zone",i,ex);}
@@ -30,6 +41,8 @@ public final class SettlementData extends WorldSavedData {
     }
     private static void warn(String kind,int index,Exception error){org.apache.logging.log4j.LogManager.getLogger("Settlements").warn("Skipped malformed {} record {}: {}",kind,index,error.getMessage());}
     @Override public NBTTagCompound writeToNBT(NBTTagCompound n){
+        if(worldSettlement!=null)n.setTag("worldSettlement",worldSettlement.write());else n.removeTag("worldSettlement");
+        n.setInteger("worldFlagsUsed",Math.max(0,worldFlagsUsed));
         NBTTagList a=new NBTTagList();settlements.forEach(s->a.appendTag(s.write()));n.setTag("settlements",a);
         NBTTagList b=new NBTTagList();proposals.forEach(s->b.appendTag(s.write()));n.setTag("proposals",b);
         NBTTagList c=new NBTTagList();zones.forEach(s->c.appendTag(s.write()));n.setTag("zones",c);NBTTagList e=new NBTTagList();decay.forEach(e::appendTag);n.setTag("decay",e);n.setInteger("version",1);return n;

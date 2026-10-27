@@ -34,11 +34,13 @@ public final class ResourceVerification {
             if (path.toString().contains("models")) {
                 JsonObject model = json.getAsJsonObject();
                 if (path.endsWith(Paths.get("assets", "settlements", "models", "block", "settlement_flag.json"))) {
-                    verifyImportedFlag(model);
+                    verifyImportedFlag(model, false);
+                } else if (path.endsWith(Paths.get("assets", "settlements", "models", "block", "world_settlement_flag.json"))) {
+                    verifyImportedFlag(model, true);
                 } else if (path.getParent().getFileName().toString().equals("item")) {
                     require(!model.has("elements"), "Item models inherit their artwork");
                     String parent = model.get("parent").getAsString();
-                    require(parent.startsWith("minecraft:") || parent.equals("settlements:block/settlement_flag"), "Item parent resolves to supplied or vanilla artwork");
+                    require(parent.startsWith("minecraft:") || parent.equals("settlements:block/settlement_flag") || parent.equals("settlements:block/world_settlement_flag"), "Item parent resolves to supplied or vanilla artwork");
                 }
             }
             if (path.toString().contains("recipes")) {
@@ -50,12 +52,13 @@ public final class ResourceVerification {
         require(parsed >= 6, "Generated JSON set present");
         ClassLoader loader = ResourceVerification.class.getClassLoader();
         require(loader.getResource("assets/minecraft/textures/blocks/log_oak.png") != null, "Vanilla oak side texture exists on actual Minecraft classpath");
+        require(loader.getResource("assets/minecraft/textures/blocks/wool_colored_green.png") != null, "World flag uses actual Minecraft green wool");
         require(loader.getResource("assets/settlements/textures/blocks/flag_fabric.png") != null, "Supplied flag fabric is packaged");
         require(loader.getResource("assets/minecraft/textures/items/blaze_rod.png") != null, "Vanilla tool texture exists on actual Minecraft classpath");
         System.out.println("Validated " + parsed + " generated JSON documents, metadata and actual vanilla asset references.");
         FlagTextureVerification.run();
     }
-    private static void verifyImportedFlag(JsonObject model) throws Exception {
+    private static void verifyImportedFlag(JsonObject model, boolean world) throws Exception {
         JsonObject source = new JsonParser().parse(new String(Files.readAllBytes(Paths.get("src/datagen/resources/models/flag.json")), StandardCharsets.UTF_8)).getAsJsonObject();
         require(model.get("elements").equals(source.get("elements")), "Flag geometry, UVs and face rotations match the artist export");
         source.getAsJsonObject("display").remove("on_shelf");
@@ -64,7 +67,7 @@ public final class ResourceVerification {
         ModelBlock legacyModel = ModelBlock.deserialize(model.toString());
         require(legacyModel.getElements().size() == 2, "Actual Minecraft 1.12 model parser accepts the two supplied elements");
         require(legacyModel.resolveTextureName("1").equals("minecraft:blocks/log_oak"), "Pole uses the vanilla oak side");
-        require(legacyModel.resolveTextureName("2").equals("settlements:blocks/flag_fabric"), "Cloth uses supplied red fabric");
+        require(legacyModel.resolveTextureName("2").equals(world ? "minecraft:blocks/wool_colored_green" : "settlements:blocks/flag_fabric"), "Cloth uses supplied red fabric or vanilla green wool");
     }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
 }

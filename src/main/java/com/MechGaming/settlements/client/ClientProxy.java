@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import net.minecraft.client.renderer.entity.RenderVillager;
 import net.minecraft.item.Item;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.ModelRegistryEvent;
 import net.minecraftforge.client.event.TextureStitchEvent;
@@ -21,6 +22,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
+import java.util.UUID;
 
 @SideOnly(Side.CLIENT)
 public final class ClientProxy extends CommonProxy {
@@ -28,9 +30,12 @@ public final class ClientProxy extends CommonProxy {
     public void preInit() {
         RenderingRegistry.registerEntityRenderingHandler(EntitySettler.class, RenderVillager::new);
         ClientRegistry.registerKeyBinding(ClientEvents.PLANNER);
+        ClientRegistry.registerKeyBinding(ClientEvents.WORLD_MENU);
         ClientRegistry.registerKeyBinding(ClientEvents.BOUNDARIES);
         MinecraftForge.EVENT_BUS.register(new ClientEvents());
         MinecraftForge.EVENT_BUS.register(new BoundaryRenderer());
+        MinecraftForge.EVENT_BUS.register(new PlannerAppearanceRenderer());
+        MinecraftForge.EVENT_BUS.register(new WorldSettlementGuide());
     }
 
     @Override
@@ -42,6 +47,16 @@ public final class ClientProxy extends CommonProxy {
         if (mc.isCallingFromMinecraftThread()) ClientState.INSTANCE.accept(state);
         else mc.addScheduledTask(() -> ClientState.INSTANCE.accept(state));
     }
+
+    @Override
+    public void acceptPlannerAppearance(UUID player, int dimension, int selection, boolean world) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.isCallingFromMinecraftThread()) PlannerAppearanceRenderer.accept(player, dimension, selection, world);
+        else mc.addScheduledTask(() -> PlannerAppearanceRenderer.accept(player, dimension, selection, world));
+    }
+
+    @Override public void acceptPlanningPreviews(NBTTagList previews) { PlanningPreviews.accept(previews); }
+    @Override public boolean worldFlagPresentation() { return ClientState.INSTANCE.worldPending(); }
 
     @Override
     public void openConfig() {

@@ -10,7 +10,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.World;
-import net.minecraftforge.common.config.Configuration;
 import java.io.File;
 import java.util.UUID;
 
@@ -25,12 +24,6 @@ public final class FeatureService {
 
     public static void load(File configDir) {
         definitionConfigDir = configDir;
-        Configuration c = new Configuration(new File(configDir, "settlements-features.cfg"));
-        c.load();
-        allowNpcStructures = c.getBoolean("allowNpcStructures", "npcs", false, "Allow administrator-authored NPC definitions to place their structureBlocks into empty room positions.");
-        raidIntervalMinutes = c.getInt("raidIntervalMinutes", "raids", 0, 0, 1440, "0 means manual raids only. Positive intervals enable automatic raids while a member is present.");
-        raidEntities = c.getStringList("entities", "raids", raidEntities, "Installed entity registry IDs. Invalid or non-living IDs are skipped; modded entities remain optional.");
-        c.save();
         syncConfig();
     }
 
@@ -85,6 +78,8 @@ public final class FeatureService {
         raidWaves = SettlementConfig.raidWaves; raidMobsPerWave = SettlementConfig.raidMobsPerWave;
         raidRewardEmeralds = SettlementConfig.raidRewardEmeralds;
         mobDestruction = SettlementConfig.mobDestruction; mobPlacement = SettlementConfig.mobPlacement;
+        allowNpcStructures = SettlementConfig.allowNpcStructures;
+        raidIntervalMinutes = SettlementConfig.raidIntervalMinutes; raidEntities = SettlementConfig.raidEntities;
     }
 
     static Settlement memberSettlement(EntityPlayerMP player) {

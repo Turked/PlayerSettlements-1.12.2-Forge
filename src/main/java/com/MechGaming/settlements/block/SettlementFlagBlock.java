@@ -9,6 +9,8 @@ import net.minecraft.block.material.EnumPushReaction;
 import net.minecraft.block.SoundType;
 import net.minecraft.block.state.BlockFaceShape;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.block.state.BlockStateContainer;
+import net.minecraft.block.properties.PropertyBool;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -22,11 +24,15 @@ import net.minecraft.world.World;
 
 /** Settlement anchor with collision and targeting matching the pole and cloth model. */
 public final class SettlementFlagBlock extends Block {
+    public static final PropertyBool WORLD_SETTLEMENT = PropertyBool.create("world");
     private static final AxisAlignedBB POLE_BOX = new AxisAlignedBB(7D / 16D, 0D, 7D / 16D, 9D / 16D, 12D / 16D, 9D / 16D);
     private static final AxisAlignedBB CLOTH_BOX = new AxisAlignedBB(7D / 16D, 7D / 16D, -1D / 16D, 9D / 16D, 12D / 16D, 7D / 16D);
     private static final AxisAlignedBB BOUNDS = POLE_BOX.union(CLOTH_BOX);
 
-    public SettlementFlagBlock(){super(Material.CLOTH);setRegistryName("settlements","settlement_flag");setUnlocalizedName("settlements.settlement_flag");setHardness(2F);setResistance(6000000F);setSoundType(SoundType.CLOTH);setCreativeTab(ModCreativeTabs.SETTLEMENTS);}
+    public SettlementFlagBlock(){super(Material.CLOTH);setRegistryName("settlements","settlement_flag");setUnlocalizedName("settlements.settlement_flag");setHardness(2F);setResistance(6000000F);setSoundType(SoundType.CLOTH);setCreativeTab(ModCreativeTabs.SETTLEMENTS);setDefaultState(blockState.getBaseState().withProperty(WORLD_SETTLEMENT,false));}
+    @Override protected BlockStateContainer createBlockState(){return new BlockStateContainer(this,WORLD_SETTLEMENT);}
+    @Override public IBlockState getStateFromMeta(int meta){return getDefaultState().withProperty(WORLD_SETTLEMENT,(meta&1)!=0);}
+    @Override public int getMetaFromState(IBlockState state){return state.getValue(WORLD_SETTLEMENT)?1:0;}
 
     @Override public boolean isOpaqueCube(IBlockState state){return false;}
     @Override public boolean isFullCube(IBlockState state){return false;}
