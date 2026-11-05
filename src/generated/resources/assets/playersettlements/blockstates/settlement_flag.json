@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "world=false": {
+      "model": "playersettlements:settlement_flag"
+    },
+    "world=true": {
+      "model": "playersettlements:world_settlement_flag"
+    }
+  }
+}

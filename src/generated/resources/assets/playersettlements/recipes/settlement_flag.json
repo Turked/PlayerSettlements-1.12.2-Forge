@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "group": "playersettlements",
+  "pattern": [
+    "WW ",
+    "WWS",
+    "  S"
+  ],
+  "key": {
+    "W": {
+      "item": "minecraft:wool",
+      "data": 32767
+    },
+    "S": {
+      "item": "minecraft:stick"
+    }
+  },
+  "result": {
+    "item": "playersettlements:settlement_flag",
+    "count": 1
+  }
+}

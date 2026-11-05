@@ -10,9 +10,9 @@ buildscript {
 
 apply plugin: 'net.minecraftforge.gradle'
 
-version = '0.1.0'
-group = 'com.MechGaming.settlements'
-archivesBaseName = 'Settlements'
+version = '1.0.0'
+group = 'com.MechGaming.playersettlements'
+archivesBaseName = 'PlayerSettlements'
 
 sourceCompatibility = targetCompatibility = compileJava.sourceCompatibility = compileJava.targetCompatibility = '1.8'
 
@@ -40,10 +40,10 @@ dependencies {
 jar {
     manifest {
         attributes([
-            "Specification-Title": "Settlements",
+            "Specification-Title": "PlayerSettlements",
             "Specification-Vendor": "MechGaming",
             "Specification-Version": "1",
-            "Implementation-Title": "Settlements",
+            "Implementation-Title": "PlayerSettlements",
             "Implementation-Version": "${version}",
             "Implementation-Vendor": "MechGaming"
         ])
@@ -72,11 +72,11 @@ dependencies {
 }
 
 task generateResources(type: JavaExec) {
-    group = 'settlements'
-    description = 'Generate Settlements metadata, recipes, models and language files.'
+    group = 'playersettlements'
+    description = 'Generate PlayerSettlements metadata, recipes, models and language files.'
     dependsOn datagenClasses
     classpath = sourceSets.datagen.runtimeClasspath
-    main = 'com.MechGaming.settlements.datagen.SettlementsDataGenerator'
+    main = 'com.MechGaming.playersettlements.datagen.PlayerSettlementsDataGenerator'
     args file('src/generated/resources').absolutePath, project.version.toString()
     inputs.files(sourceSets.datagen.allSource)
     inputs.property('modVersion', project.version.toString())
@@ -84,13 +84,13 @@ task generateResources(type: JavaExec) {
 }
 
 task runData {
-    group = 'settlements'
+    group = 'playersettlements'
     description = 'Alias for the legacy DataGen entry point.'
     dependsOn generateResources
 }
 
 task pushToModpack {
-    group = 'settlements'
+    group = 'playersettlements'
     description = 'Build and copy the installable jar into the modpack selected by -PmodpackDir.'
     dependsOn build
     doLast {
@@ -105,11 +105,11 @@ task pushToModpack {
         }
         File installableJar = tasks.jar.archivePath
         def olderJars = modsDirectory.listFiles().findAll {
-            it.isFile() && it.name.toLowerCase(java.util.Locale.ROOT).startsWith('settlements') &&
+            it.isFile() && it.name.toLowerCase(java.util.Locale.ROOT).matches('^(playersettlements|settlements).*') &&
                     it.name.endsWith('.jar') && it.name != installableJar.name
         }
         if (!olderJars.isEmpty()) {
-            throw new GradleException('Remove the older Settlements jar before pushing: ' + olderJars.collect { it.name }.join(', '))
+            throw new GradleException('Remove the older PlayerSettlements jar before pushing: ' + olderJars.collect { it.name }.join(', '))
         }
         project.copy {
             from installableJar
@@ -120,7 +120,7 @@ task pushToModpack {
 }
 
 tasks.create(name: 'push-to-modpack') {
-    group = 'settlements'
+    group = 'playersettlements'
     description = 'Alias for pushToModpack; set -PmodpackDir to your custom modpack folder.'
     dependsOn pushToModpack
 }
@@ -135,7 +135,7 @@ task verifyGeneratedResources(type: JavaExec) {
     group = 'verification'
     dependsOn generateResources
     classpath = sourceSets.datagen.runtimeClasspath
-    main = 'com.MechGaming.settlements.datagen.SettlementsDataGenerator'
+    main = 'com.MechGaming.playersettlements.datagen.PlayerSettlementsDataGenerator'
     args file('src/generated/resources').absolutePath, project.version.toString(), '--verify'
 }
 check.dependsOn verifyGeneratedResources
@@ -152,6 +152,6 @@ task verifySettlementState(type: JavaExec) {
     description = 'Check claim geometry, persistent NBT round trips and packet validation without launching the game.'
     dependsOn verificationClasses
     classpath = sourceSets.verification.runtimeClasspath
-    main = 'com.MechGaming.settlements.verification.StateVerification'
+    main = 'com.MechGaming.playersettlements.verification.StateVerification'
 }
 check.dependsOn verifySettlementState

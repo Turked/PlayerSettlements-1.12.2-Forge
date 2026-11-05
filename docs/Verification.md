@@ -1,5 +1,14 @@
 # Verification
 
+## PlayerSettlements 1.0.0 rename — 2026-11-05
+
+- Java 8 offline clean build, deterministic DataGen and production jar reobfuscation passed.
+- All 21,377 automated checks passed: 20,970 ground/placement, 61 state/packet, 21 zone/capacity, 19 World-only, 32 World-size/resize, 16 bed respawn, 16 configuration migration, 152 configuration split/comments, 20 shared World flags, 17 planner appearance, 11 feature, 31 required-block and 11 registry rename checks.
+- The new checks exercise legacy block/item/entity registry remapping, configuration and custom NPC migration, explicit-new-value precedence including category aliases, and preservation of spent starter flag credits. Persistent world-data and NPC/raid serialization keys remain unchanged for continuity.
+- Eleven generated resources verified; ten generated JSON documents, supplied flag texture preparation and atlas checks passed. Jar inspection confirmed PlayerSettlements / playersettlements / 1.0.0 metadata, Java 8 runtime classes, the new namespace, and exclusion of verification/DataGen classes.
+- The project is now PlayerSettlements-1.12.2-Forge. Its build/libs folder contains only PlayerSettlements-1.0.0.jar. The modpack push task detects both the former and current jar names when preventing duplicate versions.
+- This revision did not launch Minecraft or perform a live-world upgrade/multiplayer test. The interactive checklist below remains open. Older verification entries describe the names and scope of their original builds.
+
 ## Automated checks
 
 - `generateResources` generates mod-owned resource data from Java source and imports supplied artist model exports.
@@ -26,7 +35,7 @@ Run `.\gradlew.bat build` with a Java 8 JDK to compile, generate resources, run 
 - [ ] Load the jar in a separate RLCraft 2.9.3 test profile and reach the main menu.
 - [ ] Create a disposable world; check the two registry entries, generated recipe, names and Minecraft asset references.
 - [ ] Rebind conflicting K/J controls. With regular settlements enabled, check that K toggles the flag outside claims and opens the current claim's menu for owners/members/visitors even after walking in with the planner equipped. Proposals should still use the planner. Verify F releases an equipped planner and swaps the real offhand normally.
-- [ ] Test virtual slots and Q/E/Escape/chat exit without moving or dropping real items, including a remapped Settlements key.
+- [ ] Test virtual slots and Q/E/Escape/chat exit without moving or dropping real items, including a remapped PlayerSettlements key.
 - [ ] Found a settlement; save/quit/reopen; verify claim, owner, members, flag and settings persist.
 - [ ] Use two clients to test willing-player thresholds, stale/offline supporters, inbox approval/rejection and nonmember denial.
 - [ ] Check flag counts are hidden by default; enable showFlagCount and verify Flags 1/1 for a fresh player with regular settlements enabled. Spend the allowance, die/relog, and verify it stays spent. Check crafted flags cover additional costs.

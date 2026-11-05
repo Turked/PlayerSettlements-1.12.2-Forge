@@ -1,0 +1,11 @@
+{
+  "parent": "playersettlements:block/settlement_flag",
+  "overrides": [
+    {
+      "predicate": {
+        "playersettlements:world_settlement": 1
+      },
+      "model": "playersettlements:item/world_settlement_flag"
+    }
+  ]
+}

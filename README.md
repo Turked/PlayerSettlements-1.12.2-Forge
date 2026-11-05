@@ -1,4 +1,4 @@
-# Settlements
+# PlayerSettlements
 
 A Minecraft 1.12.2 Forge mod by **MechGaming**, being made for **RLCraft 2.9.3**.
 
@@ -33,9 +33,9 @@ World founding also requires **one complete placed bed** inside its proposed bou
 
 You can change the keys in Controls. Check for conflicts with your other RLCraft keybinds.
 
-Flag counts are hidden by default. Set `showFlagCount=true` in `config/settlements/settlements.cfg` to display them.
+Flag counts are hidden by default. Set `showFlagCount=true` in `config/playersettlements/playersettlements.cfg` to display them.
 
-In World-only mode, shown boundaries color ground inside the placed World Settlement green and everything outside red. Operators can resize it with `/settlements world_settlement size 500 blocks`, producing exactly 500 × 500 blocks. Supported units are `settlements`, `blocks`, and `chunks`; `worldSettlementMinimumPlayers` controls the founding minimum (default 9).
+In World-only mode, shown boundaries color ground inside the placed World Settlement green and everything outside red. Operators can resize it with `/playersettlements world_settlement size 500 blocks`, producing exactly 500 × 500 blocks. Supported units are `settlements`, `blocks`, and `chunks`; `worldSettlementMinimumPlayers` controls the founding minimum (default 9).
 
 **What you can do**
 
@@ -54,6 +54,10 @@ Still in development. Recorded build, automated check, and isolated RLCraft load
 
 The flag uses MechGaming's model with red banner fabric and an oak log pole; the World Settlement variant uses existing Minecraft green wool. Tools and NPCs still use existing Minecraft art for now.
 
+**Updating from Settlements**
+
+PlayerSettlements 1.0.0 uses mod ID `playersettlements` and command `/playersettlements`. Replace the previous jar on both server and clients. Existing configuration and NPC definitions migrate into `config/playersettlements/`; explicit new settings take precedence and conflicting old files are preserved as backups. Saved claim/feature records, player flag credits and NPC/raid tags retain their existing serialized keys. Legacy registry IDs are remapped to the new namespace.
+
 **Working on the mod**
 
 Use a **Java 8 JDK** and the included Gradle wrapper. In IntelliJ, select Java 8 for both the Project SDK and Gradle JVM. In a PowerShell terminal, set `JAVA_HOME` to your JDK 8 folder for that session, then run:
@@ -64,9 +68,9 @@ $env:JAVA_HOME = 'C:\path\to\jdk8'
 .\gradlew.bat genIntellijRuns
 ```
 
-The installable jar is `build/libs/Settlements-0.1.0.jar`; install the same jar on the server and clients.
+The installable jar is `build/libs/PlayerSettlements-1.0.0.jar`; install the same jar on the server and clients.
 
-`push-to-modpack` builds and copies that jar into an existing custom profile's `mods/` folder. Run `.\gradlew.bat push-to-modpack '-PmodpackDir=C:/Games/Minecraft/MyCustomModpack'` with the target game closed. The task preserves other files and rejects a differently named older Settlements jar to avoid duplicate versions.
+`push-to-modpack` builds and copies that jar into an existing custom profile's `mods/` folder. Run `.\gradlew.bat push-to-modpack '-PmodpackDir=C:/Games/Minecraft/MyCustomModpack'` with the target game closed. The task preserves other files and rejects a differently named older PlayerSettlements jar to avoid duplicate versions.
 
 Resource files come from Java DataGen. Edit the generator and run `.\gradlew.bat runData` instead of editing generated JSON. The build also regenerates resources automatically. The flag's artist export is kept in `src/datagen/resources/models/flag.json`; DataGen imports it without changing the geometry, UVs or supported display positions.
 
