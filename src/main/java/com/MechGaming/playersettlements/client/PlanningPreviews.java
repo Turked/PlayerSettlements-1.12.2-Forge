@@ -33,6 +33,12 @@ public final class PlanningPreviews {
         }
         return new NBTTagCompound();
     }
+
+    static String bedsLabel(NBTTagCompound entry) {
+        int beds = entry.getInteger("beds");
+        return "Beds in zone " + (beds < 0 ? "-" : Integer.toString(beds)) + "/" + entry.getInteger("requiredBeds");
+    }
+
     public static NBTTagCompound at(BlockPos pos) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.player == null) return new NBTTagCompound();

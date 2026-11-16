@@ -6,6 +6,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.block.BlockBed;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentString;
@@ -81,8 +82,14 @@ public final class BedRespawnEvents {
         pendingNotices.remove(event.player.getUniqueID());
     }
 
+    /** Clear newly ineligible beds before a waiting player respawns, including a Reinforcements group wipe. */
+    public static void refreshOnlineBedSpawns(MinecraftServer server) {
+        if (!SettlementConfig.respawnOnlyInSettlements) return;
+        for (EntityPlayerMP player : server.getPlayerList().getPlayers()) prune(player);
+    }
+
     /** Clear old invalid bed points before PlayerList resolves a death respawn. */
-    private void prune(EntityPlayer player) {
+    private static void prune(EntityPlayer player) {
         if (!enabled(player) || player.getServer() == null) return;
         SettlementData data = SettlementData.get(player.world);
         Set<Integer> dimensions = new HashSet<>();

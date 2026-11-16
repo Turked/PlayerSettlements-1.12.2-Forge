@@ -27,6 +27,7 @@ import java.util.UUID;
 public final class PlanningPreviewService {
     private static final Map<UUID, Draft> DRAFTS = new HashMap<>();
     private static final Map<UUID, NBTTagList> LAST_SENT = new HashMap<>();
+    private static final Map<WorldServer, SettlementBlockRequirements.LoadedBeds> WORLD_BEDS = new HashMap<>();
     private static int broadcasts;
     private static final class Draft {
         final EntityPlayerMP holder;
@@ -90,7 +91,7 @@ public final class PlanningPreviewService {
     }
 
     public static void releaseDraft(EntityPlayerMP player) { DRAFTS.remove(player.getUniqueID()); LAST_SENT.remove(player.getUniqueID()); }
-    public static void clear() { DRAFTS.clear(); LAST_SENT.clear(); broadcasts = 0; }
+    public static void clear() { DRAFTS.clear(); LAST_SENT.clear(); WORLD_BEDS.clear(); broadcasts = 0; }
 
     /** The block under the crosshair, or the holder's feet when no solid block is hit. */
     public static BlockPos target(EntityPlayerMP player) {
@@ -160,8 +161,9 @@ public final class PlanningPreviewService {
                 && (PlannerTracker.selection(player) == PlannerSelection.FLAG || physicalHolder(player) || frozen(draft));
     }
 
-    private static NBTTagList rows() {
+    private static NBTTagList rows(boolean refreshBeds) {
         NBTTagList previews = new NBTTagList();
+        Set<WorldServer> scannedWorlds = new LinkedHashSet<>();
         for (Draft draft : DRAFTS.values()) {
             if (!active(draft)) continue;
             EntityPlayerMP holder = draft.holder;
@@ -185,6 +187,13 @@ public final class PlanningPreviewService {
                 entry.setInteger("sizeBlocks",boundary.sideLength());
                 entry.setInteger("minX",boundary.minX());entry.setInteger("maxX",boundary.maxX());
                 entry.setInteger("minZ",boundary.minZ());entry.setInteger("maxZ",boundary.maxZ());
+                WorldServer level = holder.getServerWorld();
+                if (refreshBeds && scannedWorlds.add(level)) {
+                    WORLD_BEDS.computeIfAbsent(level, SettlementBlockRequirements.LoadedBeds::new).update();
+                }
+                SettlementBlockRequirements.LoadedBeds beds = WORLD_BEDS.get(level);
+                entry.setInteger("beds", beds == null ? -1 : beds.countIn(boundary));
+                entry.setInteger("requiredBeds", SettlementBlockRequirements.requiredBeds(SettlementConfig.worldSettlementRequiredBlocks));
                 ready = new ArrayList<>();
                 for (EntityPlayerMP player : SettlementService.onlineParticipants(holder.world)) {
                     if (boundary.contains(player.dimension,player.getPosition())) ready.add(player);
@@ -199,10 +208,11 @@ public final class PlanningPreviewService {
             entry.setTag("readyIds", readyIds);
             previews.appendTag(entry);
         }
+        if (refreshBeds) WORLD_BEDS.keySet().retainAll(scannedWorlds);
         return previews;
     }
 
-    public static NBTTagList snapshot(EntityPlayerMP viewer) { return forViewer(rows(), viewer); }
+    public static NBTTagList snapshot(EntityPlayerMP viewer) { return forViewer(rows(false), viewer); }
 
     private static NBTTagList forViewer(NBTTagList rows, EntityPlayerMP viewer) {
         NBTTagList result = new NBTTagList();
@@ -234,7 +244,7 @@ public final class PlanningPreviewService {
             if (SettlementService.allowsFlagPlanning(player.world) && physicalHolder(player)
                     && !DRAFTS.containsKey(player.getUniqueID())) DRAFTS.put(player.getUniqueID(), new Draft(player));
         }
-        NBTTagList shared = rows();
+        NBTTagList shared = rows(true);
         for (EntityPlayerMP viewer : server.getPlayerList().getPlayers()) {
             NBTTagList view = forViewer(shared, viewer);
             if (refresh || !view.equals(LAST_SENT.get(viewer.getUniqueID()))) {

@@ -1,5 +1,10 @@
 # Verification
 
+## World Settlement disband and bed counts
+
+- The Java 8 build passed 21,384 automated checks and reobfuscated the production jar. The new checks cover one refund per disband, re-founding with the returned flag, unique ballots, the Yes threshold and expiration.
+- The production jar and Player Reinforcements 1.0.0 completed dedicated-side initialization together on Forge 14.23.5.2860. The full copied RLCraft profile stopped during Lycanites Mobs spawner initialization. Live voting, the bed display and multiplayer respawns remain open in the checklist below.
+
 ## PlayerSettlements 1.0.0 rename — 2026-11-05
 
 - Java 8 offline clean build, deterministic DataGen and production jar reobfuscation passed.
@@ -54,7 +59,10 @@ Run `.\gradlew.bat build` with a Java 8 JDK to compile, generate resources, run 
 - [ ] Start the guide outside: verify one line appears once and disappears after three seconds, does not track movement or repeatedly emit rays, and another press replaces it. Check entering the boundary, death, world/dimension changes and another-dimension feedback.
 - [ ] Toggle World-only boundaries with J and the settings button: inside ground green, outside red, hidden removes it. Test uneven terrain, caves, multiple GUI scales and resized 500-block even edges.
 - [ ] As an operator, test both World size command forms and tab completion for all units; reject zero, fractions, too-large values and ordinary-player use. Resize to 500 blocks and 20 chunks, save/reload, verify 500 × 500 and 320 × 320 bounds, bed eligibility and ordinary-claim enclosure. Confirm border violations/new claim exclusions reject without partial config changes, legacy outside claims do not block changes, and changing size while naming rejects the stale form.
+- [ ] From the dedicated console, change `world_settlement minimum_players` and verify the saved value and live planner threshold. Delete the World Settlement with nobody near its flag, verify one shared flag is available after restart, and found another. Repeat with a shared regular anchor and verify its ordinary claim and flag.
+- [ ] Right-click the World flag and verify **Vote to disband** asks for confirmation. Check colored, clickable votes with players in several dimensions. Verify duplicate and stale links are rejected, count only Yes votes toward the threshold, and verify the final required Yes clears the boundary and refunds the flag. Let a separate vote expire and verify a new one can open.
 - [ ] Check the default World block requirement rejects no bed, one half, a bed crossing the proposed edge and inventory-only beds. Place one complete bed inside and verify both halves count as one, no blocks are consumed, and removing it during naming prevents placement. Confirm an already placed World survives later bed removal.
+- [ ] In the World planner and naming screen, verify the bed count tracks both complete beds within the draft and changes to `minecraft:bed=<count>`. With Player Reinforcements, delete or resize the World while a player with a newly ineligible bed is waiting to respawn. Verify individual and group-wipe respawns follow Player Reinforcements and the pack fallback rules.
 - [ ] Configure different World/regular block arrays with counts and installed mod IDs; verify independent requirements, duplicate quantities, empty-list disablement, missing/unknown IDs, config save/reload and operator-created/persistent proposals. For larger checks verify automatic resumption, changed-target/config cancellation, and that unloaded chunks are not forced to load.
 - [ ] With default bed restrictions, check beds inside the placed World boundary set spawn points; outside beds allow normal nighttime sleep but show the red spawnpoint failure. Check the daytime RLCraft bed behavior, old invalid bed points, death and RLCraft's configured random spawn fallback. Repeat with World disabled and regular claims, then with restrictions disabled. Check Comforts and Waystones keep their own behavior.
 - [ ] Check main-menu optional buttons follow public feature settings and administrator controls are absent; verify Refresh only updates displayed server state.

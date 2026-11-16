@@ -31,10 +31,11 @@ public final class SettlementService {
     private static final class Corner { final BlockPos pos;final int dim,mode;final boolean allow;Corner(BlockPos p,int d,int m,boolean a){pos=p;dim=d;mode=m;allow=a;} }
     private static final class PendingBlockCheck {
         final EntityPlayerMP player;final World world;final String action,text;final BlockPos pos;final int value,side;final boolean worldFlag,worldPending;
-        final String[] requirements;final NBTTagCompound payload;final long expires=System.currentTimeMillis()+120000L;
-        PendingBlockCheck(EntityPlayerMP p,String action,BlockPos pos,int value,String text,NBTTagCompound payload,boolean worldFlag,WorldSettlement bounds,String[] requirements){
+        final String[] requirements,scanRequirements;final NBTTagCompound payload;final long expires=System.currentTimeMillis()+120000L;
+        PendingBlockCheck(EntityPlayerMP p,String action,BlockPos pos,int value,String text,NBTTagCompound payload,boolean worldFlag,WorldSettlement bounds,String[] requirements,String[] scanRequirements){
             player=p;world=p.world;this.action=action;this.pos=pos.toImmutable();this.value=value;this.text=text;this.payload=payload.copy();
             this.worldFlag=worldFlag;worldPending=isWorldPending(p.world);side=bounds.sideLength();this.requirements=requirements.clone();
+            this.scanRequirements=scanRequirements.clone();
         }
     }
     private SettlementService(){}
@@ -75,13 +76,24 @@ public final class SettlementService {
     private static String[] requiredBlocks(boolean worldFlag){return worldFlag?SettlementConfig.worldSettlementRequiredBlocks:SettlementConfig.settlementRequiredBlocks;}
     private static boolean blocksReady(EntityPlayerMP player,String action,BlockPos pos,int value,String text,NBTTagCompound payload,boolean worldFlag){
         WorldSettlement bounds=blockBounds(player,pos,worldFlag,SettlementConfig.radius);String[] requirements=requiredBlocks(worldFlag);
-        SettlementBlockRequirements.Result result=SettlementBlockRequirements.check(player.getServerWorld(),bounds,requirements);
+        UUID id = player.getUniqueID();
+        String[] scanRequirements = requirements;
+        int bedsRequired = worldFlag ? SettlementBlockRequirements.requiredBeds(requirements) : 0;
+        if (bedsRequired > 0) {
+            String bedError = SettlementBlockRequirements.worldBedError(player.getServerWorld(), bounds, bedsRequired);
+            if (bedError != null) {
+                BLOCK_CHECKS.remove(id);
+                throw new IllegalArgumentException(bedError);
+            }
+            scanRequirements = SettlementBlockRequirements.withoutVanillaBeds(requirements);
+        }
+        SettlementBlockRequirements.Result result=SettlementBlockRequirements.check(player.getServerWorld(),bounds,scanRequirements);
         if(result.pending()){
-            require(BLOCK_CHECKS.containsKey(player.getUniqueID())||BLOCK_CHECKS.size()<64,"Too many settlement checks are running; try again shortly.");
-            BLOCK_CHECKS.put(player.getUniqueID(),new PendingBlockCheck(player,action,pos,value,text,payload,worldFlag,bounds,requirements));
+            require(BLOCK_CHECKS.containsKey(id)||BLOCK_CHECKS.size()<64,"Too many settlement checks are running; try again shortly.");
+            BLOCK_CHECKS.put(id,new PendingBlockCheck(player,action,pos,value,text,payload,worldFlag,bounds,requirements,scanRequirements));
             player.sendStatusMessage(new TextComponentString(TextFormatting.GRAY+result.message),true);return false;
         }
-        BLOCK_CHECKS.remove(player.getUniqueID());require(result.satisfied(),result.message);return true;
+        BLOCK_CHECKS.remove(id);require(result.satisfied(),result.message);return true;
     }
     /** Large loaded areas are checked across ticks; all founding rules run again before resuming. */
     public static void tickBlockChecks(){
@@ -99,7 +111,7 @@ public final class SettlementService {
             boolean playerDraft="prepare_proposal".equals(request.action)||"propose".equals(request.action);
             if(playerDraft&&(!PlanningPreviewService.isFlagHolder(player)||!PlanningPreviewService.target(player).equals(request.pos)))stale=true;
             if(stale){BLOCK_CHECKS.remove(id);rejectFounding(player,"The proposal changed; propose this area again.");continue;}
-            SettlementBlockRequirements.Result result=SettlementBlockRequirements.check(player.getServerWorld(),blockBounds(player,request.pos,request.worldFlag,SettlementConfig.radius),request.requirements);
+            SettlementBlockRequirements.Result result=SettlementBlockRequirements.check(player.getServerWorld(),blockBounds(player,request.pos,request.worldFlag,SettlementConfig.radius),request.scanRequirements);
             if(result.pending())continue;
             Long last=LAST_ACTION.get(id);if(last!=null&&System.currentTimeMillis()-last<100)continue;
             BLOCK_CHECKS.remove(id);
@@ -112,23 +124,34 @@ public final class SettlementService {
     public static int placementRadius(EntityPlayerMP player){return isWorldPending(player.world)?worldSideLength()/2:SettlementConfig.radius;}
     /** Shared with live previews; checks geometry without consuming items or establishing a claim. */
     public static String placementError(EntityPlayerMP player,BlockPos flag){return isWorldPending(player.world)?anchorError(player.world,flag,placementRadius(player),false):claimError(player.world,flag,SettlementConfig.radius,null);}
-    public static String foundingError(EntityPlayerMP player,BlockPos flag){
+    private static String foundingError(EntityPlayerMP player,BlockPos flag,boolean worldFlag){
         if(player.isSpectator()||!player.isEntityAlive())return "You must be alive to place a settlement flag.";
         if(!allowsFlagPlanning(player.world))return SettlementModePolicy.ONLY_WORLD_MESSAGE;
         int requiredFlags=placementRequiredFlags(player);
-        if(placementFlagCount(player)<requiredFlags)return isWorldPending(player.world)?"Require at least 1 World Settlement flag":"Require at least "+requiredFlags+" settlement flag"+(requiredFlags==1?"":"s");
+        if(placementFlagCount(player)<requiredFlags)return worldFlag?"Require at least 1 World Settlement flag":"Require at least "+requiredFlags+" settlement flag"+(requiredFlags==1?"":"s");
         if(!near(player,flag,8))return "Place a settlement flag within eight blocks of you.";
         String error=placementError(player,flag);if(error!=null)return error;
-        error=placementPermissionError(player,flag,isWorldPending(player.world));if(error!=null)return error;
-        if(isWorldPending(player.world)){
+        if(worldFlag){
             List<EntityPlayerMP> participants=onlineParticipants(player.world);String populationError=SettlementModePolicy.worldPopulationError(participants.size(),SettlementConfig.worldSettlementMinimumPlayers);if(populationError!=null)return populationError;
             WorldSettlement draft=worldDraft(player.dimension,flag);for(EntityPlayerMP p:participants)if(!draft.contains(p.dimension,p.getPosition()))return "All online players must stand inside the proposed World Settlement.";
         }else{
+            error=placementPermissionError(player,flag,false);if(error!=null)return error;
             if(forPlayer(player)!=null)return "Leave your current settlement before founding another.";
             if(data(player.world).settlements.size()>=SettlementConfig.maxSettlements)return "This world's settlement limit has been reached.";
             if(PlanningPreviewService.readySupporters(player,flag,SettlementConfig.radius).size()<SettlementConfig.requiredPlayers)return "Require at least "+SettlementConfig.requiredPlayers+" Settlemate"+(SettlementConfig.requiredPlayers==1?"":"s")+" ready with the raised hand.";
         }
         return null;
+    }
+    private static boolean playerFoundingReady(EntityPlayerMP player, String action, BlockPos pos, int value, String text, NBTTagCompound payload) {
+        boolean worldFlag = isWorldPending(player.world);
+        String error = foundingError(player, pos, worldFlag);
+        require(error == null, error);
+        if (!blocksReady(player, action, pos, value, text, payload, worldFlag)) return false;
+        if (worldFlag) {
+            error = placementPermissionError(player, pos, true);
+            require(error == null, error);
+        }
+        return true;
     }
     private static void rejectFounding(EntityPlayerMP player,String message){
         player.sendStatusMessage(new TextComponentString(TextFormatting.RED+message),true);
@@ -148,12 +171,16 @@ public final class SettlementService {
                 case "sync": break;
                 case "context": {if(SettlementConfig.worldSettlement&&isWorldAnchor(player.world,pos)&&d.worldSettlement.contains(player.dimension,player.getPosition())){GUI.put(player.getUniqueID(),"world");break;}Settlement here=findAt(player.world,pos);if(here!=null&&here.owner.equals(player.getUniqueID())){GUI.put(player.getUniqueID(),"settlement");GUI_SETTLEMENT.put(player.getUniqueID(),here.id.toString());SELECTION.put(player.getUniqueID(),here.id.toString());}break;}
                 case "world_context": {if(SettlementConfig.worldSettlement&&(d.worldSettlement==null||d.worldSettlement.contains(player.dimension,player.getPosition())))GUI.put(player.getUniqueID(),"world");break;}
+                case "world_disband_start": {
+                    require(payload.hasKey("created",4),"Open the World Settlement menu again.");
+                    WorldSettlementDisbandService.start(player,pos,payload.getLong("created"));
+                    break;
+                }
                 case "cancel_draft": {BLOCK_CHECKS.remove(player.getUniqueID());PREPARED.remove(player.getUniqueID());PlanningPreviewService.releaseDraft(player);break;}
                 case "prepare_proposal": {
                     require(PlanningPreviewService.isFlagHolder(player),"Hold a settlement flag to propose its area.");
                     pos=PlanningPreviewService.target(player);
-                    String error=foundingError(player,pos);require(error==null,error);
-                    if(!blocksReady(player,action,pos,value,text,payload,isWorldPending(player.world)))break;
+                    if(!playerFoundingReady(player,action,pos,value,text,payload))break;
                     PREPARED.put(player.getUniqueID(),new PreparedProposal(pos,player.dimension,isWorldPending(player.world),now,isWorldPending(player.world)?worldSideLength():SettlementConfig.radius*2+1));PlanningPreviewService.freezeDraft(player,pos);GUI.put(player.getUniqueID(),"propose");break;
                 }
                 case "create_settlement":case "propose_settlement": {
@@ -171,8 +198,7 @@ public final class SettlementService {
                     require(PlanningPreviewService.isFlagHolder(player),"Hold a settlement flag to propose its area.");
                     if(prepared!=null){String contextError=prepared.contextError(pos,player.dimension,isWorldPending(player.world),now);require(contextError==null,contextError);require(prepared.matchesSize(isWorldPending(player.world)?worldSideLength():SettlementConfig.radius*2+1),"The settlement size changed; propose this area again.");require(PlanningPreviewService.isPrepared(player,pos),"That proposal is no longer active; propose it again.");}
                     else require(pos.equals(PlanningPreviewService.target(player)),"Look at the proposed settlement center or stand on it.");
-                    String error=foundingError(player,pos);require(error==null,error);
-                    if(!blocksReady(player,action,pos,value,text,payload,isWorldPending(player.world)))break;
+                    if(!playerFoundingReady(player,action,pos,value,text,payload))break;
                     boolean world=isWorldPending(player.world);int radius=placementRadius(player);List<EntityPlayerMP> ready=world?Collections.emptyList():PlanningPreviewService.readySupporters(player,pos,radius);
                     require(placeFlag(player,pos,null,world),"The settlement flag could not be placed here.");
                     if(!world)consumeFlags(player,SettlementConfig.requiredFlags);

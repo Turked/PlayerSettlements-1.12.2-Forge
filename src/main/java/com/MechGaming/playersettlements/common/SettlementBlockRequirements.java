@@ -5,9 +5,13 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBed;
 import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBed;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
@@ -16,16 +20,22 @@ import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
 
 /** Bounded, loaded-chunk-only founding checks. Required blocks are observed, never consumed. */
 public final class SettlementBlockRequirements {
     public static final int MAX_ENTRIES = 64, MAX_COUNT = 4096, MAX_TEXT = 2048;
     private static final int SECTIONS_PER_TICK = 32, MAX_JOBS = 64, MAX_CHUNKS = 16384;
+    private static final String VANILLA_BED = "minecraft:bed";
+    private static final String NO_BED_FOUND = "No bed found in the zone";
     private static final Map<Key, Job> JOBS = new LinkedHashMap<>();
     private static long clock;
     private SettlementBlockRequirements() { }
@@ -69,6 +79,103 @@ public final class SettlementBlockRequirements {
     public static String[] parse(String text) {
         if(text==null||text.length()>MAX_TEXT)throw new IllegalArgumentException("Required block list is too long.");
         return validate(text.trim().isEmpty()?new String[0]:text.split(",",-1));
+    }
+
+    /** The configured entries have already been normalized and duplicate quantities combined. */
+    static int requiredBeds(String[] entries) {
+        for (String entry : entries) {
+            if (entry.equals(VANILLA_BED)) return 1;
+            if (entry.startsWith(VANILLA_BED + "=")) return Integer.parseInt(entry.substring(VANILLA_BED.length() + 1));
+        }
+        return 0;
+    }
+
+    static String[] withoutVanillaBeds(String[] entries) {
+        return Arrays.stream(entries).filter(entry -> !entry.equals(VANILLA_BED) && !entry.startsWith(VANILLA_BED + "="))
+                .toArray(String[]::new);
+    }
+
+    /** Use the live server tile entities so founding can answer before the next planner update. */
+    public static String worldBedError(WorldServer world, WorldSettlement area, int required) {
+        if (required == 0) return null;
+        Set<BlockPos> counted = new HashSet<>();
+        for (TileEntity tile : world.loadedTileEntityList) {
+            if (tile instanceof TileEntityBed && !tile.isInvalid() && completeVanillaBedIn(world, area, tile.getPos())
+                    && counted.add(tile.getPos()) && counted.size() >= required) return null;
+        }
+        return counted.isEmpty() ? NO_BED_FOUND : missingBlockMessage(Blocks.BED, counted.size(), required);
+    }
+
+    /** One rolling snapshot per dimension gives moving previews a count with bounded work. */
+    static final class LoadedBeds {
+        private static final int TILES_PER_UPDATE = 4096;
+        private final WorldServer world;
+        private final Map<Long, Integer> countsByCenter = new HashMap<>();
+        private NavigableMap<Integer, Set<BlockPos>> pending = new TreeMap<>();
+        private NavigableMap<Integer, Set<BlockPos>> complete;
+        private TileEntity[] tiles;
+        private int cursor;
+        private int countedSide;
+
+        LoadedBeds(WorldServer world) { this.world = world; }
+
+        void update() {
+            // Vanilla beds have tile entities. The list contains only loaded entities and is
+            // copied on the server thread so entries cannot shift while a census spans updates.
+            if (tiles == null) tiles = world.loadedTileEntityList.toArray(new TileEntity[0]);
+            int end = Math.min(tiles.length, cursor + TILES_PER_UPDATE);
+            for (; cursor < end; cursor++) {
+                TileEntity tile = tiles[cursor];
+                if (tile instanceof TileEntityBed && !tile.isInvalid() && vanillaBedFoot(world, tile.getPos()) != null) {
+                    BlockPos head = tile.getPos();
+                    pending.computeIfAbsent(head.getX(), x -> new LinkedHashSet<>()).add(head.toImmutable());
+                }
+            }
+            if (cursor == tiles.length) {
+                complete = pending;
+                pending = new TreeMap<>();
+                tiles = null;
+                cursor = 0;
+            }
+            countsByCenter.clear();
+        }
+
+        int countIn(WorldSettlement area) {
+            if (complete == null) return -1;
+            if (countedSide != area.sideLength()) {
+                countedSide = area.sideLength();
+                countsByCenter.clear();
+            }
+            long center = ChunkPos.asLong(area.flag.getX(), area.flag.getZ());
+            return countsByCenter.computeIfAbsent(center, key -> countMatchingBeds(area));
+        }
+
+        private int countMatchingBeds(WorldSettlement area) {
+            int count = 0;
+            if (area.minX() > area.maxX()) return count;
+            for (Set<BlockPos> column : complete.subMap(area.minX(), true, area.maxX(), true).values()) {
+                for (BlockPos head : column) {
+                    if (completeVanillaBedIn(world, area, head)) count++;
+                }
+            }
+            return count;
+        }
+    }
+
+    private static boolean completeVanillaBedIn(WorldServer world, WorldSettlement area, BlockPos head) {
+        if (!area.contains(area.dimension, head)) return false;
+        BlockPos foot = vanillaBedFoot(world, head);
+        return foot != null && area.contains(area.dimension, foot);
+    }
+
+    private static BlockPos vanillaBedFoot(WorldServer world, BlockPos head) {
+        if (!world.isBlockLoaded(head)) return null;
+        IBlockState state = world.getBlockState(head);
+        return state.getBlock() == Blocks.BED ? matchingBedFoot(world, head, state) : null;
+    }
+
+    private static String missingBlockMessage(Block block, int count, int required) {
+        return "Required block inside proposed settlement: " + block.getRegistryName() + " (" + count + "/" + required + " found in loaded chunks).";
     }
 
     public static Result check(WorldServer world,WorldSettlement area,String[] entries) {
@@ -187,9 +294,14 @@ public final class SettlementBlockRequirements {
             if(positions!=null&&positions.size()<needed.get(block)&&validWitness(world,area,pos,block))positions.add(pos.toImmutable());
         }
         String missingMessage() {
+            Set<BlockPos> beds = found.get(Blocks.BED);
+            if (beds != null) {
+                beds.removeIf(pos -> !validWitness(world, area, pos, Blocks.BED));
+                if (beds.isEmpty()) return NO_BED_FOUND;
+            }
             for(Map.Entry<Block,Integer> required:needed.entrySet()) {
                 int count=found.get(required.getKey()).size();
-                if(count<required.getValue())return "Required block inside proposed settlement: "+required.getKey().getRegistryName()+" ("+count+"/"+required.getValue()+" found in loaded chunks).";
+                if(count<required.getValue())return missingBlockMessage(required.getKey(),count,required.getValue());
             }
             return "Required blocks changed; try placing the settlement again.";
         }
@@ -212,11 +324,16 @@ public final class SettlementBlockRequirements {
         IBlockState state=world.getBlockState(pos);
         if(state.getBlock()!=block)return false;
         if(!(block instanceof BlockBed))return true;
-        if(state.getValue(BlockBed.PART)!=BlockBed.EnumPartType.HEAD)return false;
-        BlockPos foot=pos.offset(state.getValue(BlockBed.FACING).getOpposite());
-        if(!area.contains(area.dimension,foot)||!world.isBlockLoaded(foot))return false;
-        IBlockState partner=world.getBlockState(foot);
-        return partner.getBlock()==block&&partner.getValue(BlockBed.PART)==BlockBed.EnumPartType.FOOT
-                &&partner.getValue(BlockBed.FACING)==state.getValue(BlockBed.FACING);
+        BlockPos foot=matchingBedFoot(world,pos,state);
+        return foot!=null&&area.contains(area.dimension,foot);
+    }
+
+    private static BlockPos matchingBedFoot(WorldServer world, BlockPos head, IBlockState state) {
+        if (state.getValue(BlockBed.PART) != BlockBed.EnumPartType.HEAD) return null;
+        BlockPos foot = head.offset(state.getValue(BlockBed.FACING).getOpposite());
+        if (!world.isBlockLoaded(foot)) return null;
+        IBlockState partner = world.getBlockState(foot);
+        return partner.getBlock() == state.getBlock() && partner.getValue(BlockBed.PART) == BlockBed.EnumPartType.FOOT
+                && partner.getValue(BlockBed.FACING) == state.getValue(BlockBed.FACING) ? foot : null;
     }
 }

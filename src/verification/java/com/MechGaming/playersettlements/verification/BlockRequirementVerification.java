@@ -20,6 +20,7 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.gen.ChunkProviderServer;
 import sun.misc.Unsafe;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 /** Exercises the scanner against actual vanilla chunk sections and bed states, without starting a server. */
@@ -45,15 +46,23 @@ public final class BlockRequirementVerification {
             BlockPos head=new BlockPos(8,64,8),foot=head.south();
             IBlockState headState=Blocks.BED.getDefaultState().withProperty(BlockBed.PART,BlockBed.EnumPartType.HEAD).withProperty(BlockBed.FACING,EnumFacing.NORTH);
             IBlockState footState=headState.withProperty(BlockBed.PART,BlockBed.EnumPartType.FOOT);
-            put(chunk,head,headState);put(chunk,foot,footState);chunk.getTileEntityMap().put(head,new TileEntityBed());
+            check("No bed found in the zone".equals(SettlementBlockRequirements.worldBedError(world,area,1)),"An empty World draft reports the bed error immediately");
+            put(chunk,head,headState);put(chunk,foot,footState);
+            TileEntityBed bed=new TileEntityBed();bed.setPos(head);
+            chunk.getTileEntityMap().put(head,bed);world.loadedTileEntityList.add(bed);
+            check(SettlementBlockRequirements.worldBedError(world,area,1)==null,"A newly placed World bed counts before the next preview or scan tick");
+            check(SettlementBlockRequirements.worldBedError(world,area,2).contains("1/2 found"),"World bed counts below a custom minimum report the shortage immediately");
             check(SettlementBlockRequirements.check(world,area,new String[]{"minecraft:bed"}).satisfied(),"One complete bed satisfies the default requirement immediately");
-            check(await(world,area,new String[]{"minecraft:bed=2"}).status==SettlementBlockRequirements.Status.MISSING,"The head and foot count as one bed, not two blocks");
+            check(await(world,area,new String[]{"minecraft:bed=2"}).message.contains("1/2 found"),"A partial bed requirement reports the number of complete beds");
             put(chunk,foot,Blocks.AIR.getDefaultState());
+            check("No bed found in the zone".equals(SettlementBlockRequirements.worldBedError(world,area,1)),"World founding rejects a bed broken after the last preview immediately");
             check(!SettlementBlockRequirements.check(world,area,new String[]{"minecraft:bed"}).satisfied(),"Removing a cached bed foot invalidates the successful witness");
             SettlementBlockRequirements.clear(world);put(chunk,foot,footState.withProperty(BlockBed.FACING,EnumFacing.SOUTH));
-            check(await(world,area,new String[]{"minecraft:bed"}).status==SettlementBlockRequirements.Status.MISSING,"Mismatched bed facing never counts as a complete bed");
+            check(await(world,area,new String[]{"minecraft:bed"}).message.equals("No bed found in the zone"),"Mismatched bed facing never counts as a complete bed");
+            check(await(world,area,new String[]{"minecraft:chest","minecraft:bed"}).message.equals("No bed found in the zone"),"A missing bed is reported even when another required block is missing");
             put(chunk,foot,footState);SettlementBlockRequirements.clear(world);
             WorldSettlement headOnly=WorldSettlement.forSize(0,head,1);
+            check("No bed found in the zone".equals(SettlementBlockRequirements.worldBedError(world,headOnly,1)),"Both World bed halves must be inside the draft");
             check(await(world,headOnly,new String[]{"minecraft:bed"}).status==SettlementBlockRequirements.Status.MISSING,"Both bed halves must fit within the proposed boundary");
             SettlementBlockRequirements.clear(world);
             put(chunk,new BlockPos(10,64,8),Blocks.STONE.getDefaultState());put(chunk,new BlockPos(11,64,8),Blocks.STONE.getDefaultState());
@@ -90,6 +99,7 @@ public final class BlockRequirementVerification {
             Field field=Unsafe.class.getDeclaredField("theUnsafe");field.setAccessible(true);
             FakeWorld world=(FakeWorld)((Unsafe)field.get(null)).allocateInstance(FakeWorld.class);
             Field provider=World.class.getDeclaredField("provider");provider.setAccessible(true);provider.set(world,new WorldProviderSurface());
+            Field tiles=World.class.getDeclaredField("loadedTileEntityList");tiles.setAccessible(true);tiles.set(world,new ArrayList<>());
             world.provider.setDimension(0);world.loaded=new ChunkProviderServer(world,null,null);return world;
         }
         Chunk addChunk(int x,int z) {Chunk chunk=new Chunk(this,x,z);loaded.id2ChunkMap.put(ChunkPos.asLong(x,z),chunk);return chunk;}

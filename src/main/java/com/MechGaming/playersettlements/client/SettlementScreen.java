@@ -19,7 +19,7 @@ import java.util.Map;
 /** Small vanilla GUI with server-authoritative actions; no inventory/container is opened. */
 @SideOnly(Side.CLIENT)
 public final class SettlementScreen extends GuiScreen {
-    private enum Page { HOME, WORLD, SETTLEMENTS, INBOX, PROPOSE, CONFIRM, LEAVE, CONFIG, ZONES, ZONE, BLUEPRINT, WAR, WAR_OFFER, ROOM }
+    private enum Page { HOME, WORLD, WORLD_DISBAND_CONFIRM, SETTLEMENTS, INBOX, PROPOSE, CONFIRM, LEAVE, CONFIG, ZONES, ZONE, BLUEPRINT, WAR, WAR_OFFER, ROOM }
     private static final String[] CONFIG_KEYS = { "worldSettlement", "onlyWorldSettlement", "showFlagCount", "respawnOnlyInSettlements", "worldSettlementSize", "worldSettlementSizeUnit", "worldSettlementMinimumPlayers", "worldSettlementFlags", "worldSettlementRequiredBlocks", "settlementRequiredBlocks", "radius", "requiredFlags", "requiredPlayers", "maxPlayers", "defaultAllowed", "protectClaims",
             "preventBuildOutsideZones", "decayOutsideZones", "advancedZoneSettings", "mobsAttackSettlement", "requireMobZone",
             "raidsWithoutRuin", "warsWithoutRuin", "spawnMinDistance", "spawnMaxDistance", "mobDestruction", "mobPlacement", "autoRepair",
@@ -84,6 +84,7 @@ public final class SettlementScreen extends GuiScreen {
     }
     public boolean isProposalScreen() { return page == Page.PROPOSE; }
     public boolean isWorldProposal() { return isProposalScreen() && selected.getBoolean("world"); }
+    private boolean isWorldScreen() { return page == Page.WORLD || page == Page.WORLD_DISBAND_CONFIRM; }
 
     @Override
     public void initGui() {
@@ -92,7 +93,7 @@ public final class SettlementScreen extends GuiScreen {
             ClientEvents.equipPlanner(0);
             return;
         }
-        if (page == Page.WORLD && !state.insideWorld()) {
+        if (isWorldScreen() && !state.insideWorld()) {
             mc.displayGuiScreen(null);
             return;
         }
@@ -108,10 +109,11 @@ public final class SettlementScreen extends GuiScreen {
         rows = Math.max(2, Math.min(7, (height - 135) / 25));
         lastSnapshot = state.snapshot();
         Keyboard.enableRepeatEvents(true);
-        button(left, height - 29, 95, "Back", () -> mc.displayGuiScreen(parent));
+        if (page != Page.WORLD_DISBAND_CONFIRM) button(left, height - 29, 95, "Back", () -> mc.displayGuiScreen(parent));
         switch (page) {
             case HOME: homePage(); break;
             case WORLD: worldPage(); break;
+            case WORLD_DISBAND_CONFIRM: confirmWorldDisband(); break;
             case SETTLEMENTS: settlementsPage(); break;
             case INBOX: inboxPage(); break;
             case PROPOSE: proposePage(); break;
@@ -210,10 +212,23 @@ public final class SettlementScreen extends GuiScreen {
         lines.add("Boundary: " + side + " x " + side + " blocks");
         if (!state.snapshot().getBoolean("onlyWorldSettlement")) lines.add("New settlements must fit within this boundary.");
         if (state.snapshot().getBoolean("showFlagCount")) lines.add("Shared World flags: " + state.snapshot().getInteger("worldFlags"));
-        button(width / 2 - 100, top + 100, 200, "Boundaries: " + (state.boundaries ? "shown" : "hidden"), () -> {
+        button(left, top + 100, 200, "Boundaries: " + (state.boundaries ? "shown" : "hidden"), () -> {
             state.boundaries = !state.boundaries;
             initGui();
         });
+        button(left + 210, top + 100, 200, "Vote to disband", () ->
+                mc.displayGuiScreen(new SettlementScreen(this, Page.WORLD_DISBAND_CONFIRM, world, null)));
+    }
+
+    private void confirmWorldDisband() {
+        lines.add("Start a vote to disband " + selected.getString("name") + "?");
+        button(left, top + 46, 200, "Yes", () -> {
+            NBTTagCompound payload = new NBTTagCompound();
+            payload.setLong("created", selected.getLong("created"));
+            state.send("world_disband_start", BlockPos.fromLong(selected.getLong("flag")), 0, "", payload);
+            mc.displayGuiScreen(null);
+        });
+        button(left + 210, top + 46, 200, "No", () -> mc.displayGuiScreen(parent));
     }
 
     private void settlementsPage() {
@@ -532,6 +547,13 @@ public final class SettlementScreen extends GuiScreen {
             int lineY = page == Page.BLUEPRINT && i > 0 ? top + 86 + (i - 1) * 14 : top + 16 + i * spacing;
             fontRenderer.drawStringWithShadow(fontRenderer.trimStringToWidth(lines.get(i).trim(), lineWidth), left + 2, lineY, 0xDDDDDD);
         }
+        if (isWorldProposal()) {
+            NBTTagCompound preview = PlanningPreviews.own();
+            if (preview.hasKey("requiredBeds", 3) && preview.getInteger("x") == position.getX()
+                    && preview.getInteger("y") == position.getY() && preview.getInteger("z") == position.getZ()) {
+                fontRenderer.drawStringWithShadow(PlanningPreviews.bedsLabel(preview), left + 2, top + 29, 0xDDDDDD);
+            }
+        }
         for (GuiTextField field : fields.values()) field.drawTextBox();
         if (page == Page.ZONE) fontRenderer.drawStringWithShadow("Block blacklist: registry IDs separated by commas", left + 2, top + 138, 0xAAAAAA);
         if (page == Page.WAR) {
@@ -563,6 +585,7 @@ public final class SettlementScreen extends GuiScreen {
             case INBOX: return "PlayerSettlements - Inbox";
             case PROPOSE: return isWorldProposal() ? "Name World Settlement" : "Name Settlement";
             case WORLD: return "World Settlement";
+            case WORLD_DISBAND_CONFIRM: return "Are you sure?";
             case SETTLEMENTS: return "PlayerSettlements";
             case CONFIRM: return "PlayerSettlements - Confirm disband";
             case LEAVE: return "PlayerSettlements - Confirm leaving";
@@ -579,7 +602,7 @@ public final class SettlementScreen extends GuiScreen {
 
     @Override
     public void updateScreen() {
-        if (page == Page.WORLD && !state.insideWorld()) {
+        if (isWorldScreen() && !state.insideWorld()) {
             mc.displayGuiScreen(null);
             return;
         }

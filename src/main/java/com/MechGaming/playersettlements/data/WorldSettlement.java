@@ -12,6 +12,8 @@ public final class WorldSettlement {
     public int sizeBlocks;
     public BlockPos flag = BlockPos.ORIGIN;
     public long created;
+    /** Ballots are valid only during the current server session. */
+    public WorldSettlementVote disbandVote;
 
     /** Scale square area by the configured count of regular settlement areas. */
     public static int radiusForSize(int normalRadius, int settlementAreas) {

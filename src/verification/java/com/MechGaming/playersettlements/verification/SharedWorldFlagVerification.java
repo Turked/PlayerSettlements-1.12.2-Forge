@@ -3,11 +3,13 @@ package com.MechGaming.playersettlements.verification;
 import com.MechGaming.playersettlements.common.StarterFlagAllowance;
 import com.MechGaming.playersettlements.data.SettlementData;
 import com.MechGaming.playersettlements.data.WorldSettlement;
+import com.MechGaming.playersettlements.data.WorldSettlementVote;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.math.BlockPos;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.UUID;
 
 /** Shared flag budget, independent player credits, and saved-world migration checks. */
 public final class SharedWorldFlagVerification {
@@ -62,6 +64,33 @@ public final class SharedWorldFlagVerification {
         legacy.setInteger("worldFlagsUsed", 3); loaded.readFromNBT(legacy);
         check(loaded.worldFlagsUsed == 3 && loaded.remainingWorldFlags(4) == 1,
                 "An explicit saved shared debit takes precedence over legacy inference");
+        loaded.clearWorldSettlement();
+        loaded.clearWorldSettlement();
+        loaded = reload(loaded);
+        check(loaded.worldSettlement == null && loaded.worldFlagsUsed == 2 && loaded.remainingWorldFlags(4) == 2,
+                "Disbanding survives restart and refunds exactly one flag even if retried");
+        loaded.readFromNBT(legacy);
+        loaded.worldFlagsUsed = 1;
+        loaded.clearWorldSettlement();
+        check(loaded.consumeWorldFlag(1), "Disbanding with the default allowance lets players found a new World Settlement");
+
+        long opened = 1000L;
+        WorldSettlementVote vote = new WorldSettlementVote(9, opened);
+        UUID noVoter = UUID.randomUUID();
+        vote.cast(noVoter, false);
+        vote.cast(noVoter, true);
+        check(vote.hasVoted(noVoter) && vote.noVotes() == 1 && vote.yesVotes() == 0,
+                "A player's first ballot is counted once and cannot be recast");
+        for (int i = 0; i < 7; i++) vote.cast(UUID.randomUUID(), true);
+        check(!vote.passesWithOneMoreYes(), "Eight Yes votes fall short of the nine-player minimum");
+        vote.cast(UUID.randomUUID(), true);
+        check(vote.passesWithOneMoreYes(), "The ninth Yes vote passes even with a No ballot");
+        check(!vote.expired(opened + WorldSettlementVote.DURATION_MILLIS - 1)
+                && vote.expired(opened + WorldSettlementVote.DURATION_MILLIS), "A vote closes at the deadline");
+        loaded.worldSettlement = boundary;
+        loaded.worldSettlement.disbandVote = vote;
+        check(reload(loaded).worldSettlement.disbandVote == null, "A restart closes ballots without removing the settlement");
+
         loaded.readFromNBT(new NBTTagCompound());
         check(loaded.worldSettlement == null && loaded.worldFlagsUsed == 0 && loaded.remainingWorldFlags(1) == 1,
                 "A legacy world without a boundary starts with the shared flag and resets reused loader state");

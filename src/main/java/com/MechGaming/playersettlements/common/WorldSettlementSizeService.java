@@ -4,8 +4,8 @@ import com.MechGaming.playersettlements.config.SettlementConfig;
 import com.MechGaming.playersettlements.data.Settlement;
 import com.MechGaming.playersettlements.data.SettlementData;
 import com.MechGaming.playersettlements.data.WorldSettlement;
-import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldServer;
 
@@ -14,16 +14,17 @@ public final class WorldSettlementSizeService {
     public static final int BUILD_COORDINATE_LIMIT = 29999984;
     private WorldSettlementSizeService() { }
 
-    public static int change(EntityPlayerMP player, int value, String unit) {
-        if (!SettlementService.isOperator(player)) throw new IllegalArgumentException("Operator permission level 2 required.");
+    public static int change(MinecraftServer server, int value, String unit) {
         String normalized = WorldSettlement.normalizeSizeUnit(unit);
         int side = WorldSettlement.sizeFor(SettlementConfig.radius, value, normalized);
-        SettlementData data = SettlementService.data(player.world);
+        WorldServer overworld = server.getWorld(0);
+        if (overworld == null) throw new IllegalArgumentException("The overworld is unavailable.");
+        SettlementData data = SettlementService.data(overworld);
         WorldSettlement current = data.worldSettlement;
         if (current != null) {
             WorldSettlement candidate = WorldSettlement.forSize(current.dimension, current.flag, side);
             if (!withinBuildCoordinates(candidate)) throw new IllegalArgumentException("The resized World Settlement would exceed Minecraft's build coordinates.");
-            WorldServer world = player.getServer().getWorld(current.dimension);
+            WorldServer world = server.getWorld(current.dimension);
             if (world == null) throw new IllegalArgumentException("The World Settlement's dimension is unavailable; retry when it is loaded.");
             if (!world.getWorldBorder().contains(new BlockPos(candidate.minX(), current.flag.getY(), candidate.minZ()))
                     || !world.getWorldBorder().contains(new BlockPos(candidate.maxX(), current.flag.getY(), candidate.maxZ())))
@@ -34,8 +35,12 @@ public final class WorldSettlementSizeService {
         NBTTagCompound settings = new NBTTagCompound();
         settings.setString("worldSettlementSizeUnit", normalized); settings.setInteger("worldSettlementSize", value);
         SettlementConfig.apply(settings);
-        if (current != null) { current.setSizeBlocks(side); data.markDirty(); }
-        SettlementService.syncAll(player.world);
+        if (current != null) {
+            current.setSizeBlocks(side);
+            data.markDirty();
+            BedRespawnEvents.refreshOnlineBedSpawns(server);
+        }
+        SettlementService.syncAll(overworld);
         return side;
     }
 

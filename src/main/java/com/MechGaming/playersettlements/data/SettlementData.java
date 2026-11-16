@@ -31,6 +31,13 @@ public final class SettlementData extends WorldSavedData {
         if(remainingWorldFlags(allowance)<1)return false;
         worldFlagsUsed=Math.max(0,worldFlagsUsed)+1;markDirty();return true;
     }
+    /** Clear the boundary and refund exactly one shared flag after updating the anchor. */
+    public void clearWorldSettlement(){
+        if(worldSettlement==null)return;
+        worldSettlement=null;
+        if(worldFlagsUsed>0)worldFlagsUsed--;
+        markDirty();
+    }
     @Override public void readFromNBT(NBTTagCompound n){
         settlements.clear();proposals.clear();zones.clear();decay.clear();worldSettlement=null;worldFlagsUsed=0;
         if(n.hasKey("worldSettlement",10))try{worldSettlement=WorldSettlement.read(n.getCompoundTag("worldSettlement"));}catch(IllegalArgumentException ex){warn("World Settlement",0,ex);}

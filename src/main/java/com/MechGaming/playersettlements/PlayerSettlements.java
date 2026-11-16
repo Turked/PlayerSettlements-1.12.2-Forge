@@ -1,6 +1,7 @@
 package com.MechGaming.playersettlements;
 
 import com.MechGaming.playersettlements.command.SettlementCommand;
+import com.MechGaming.playersettlements.command.WorldSettlementVoteCommand;
 import com.MechGaming.playersettlements.common.CommonProxy;
 import com.MechGaming.playersettlements.common.BedRespawnEvents;
 import com.MechGaming.playersettlements.common.CoreEvents;
@@ -77,6 +78,7 @@ public class PlayerSettlements {
 
     @Mod.EventHandler public void serverStarting(FMLServerStartingEvent event) {
         event.registerServerCommand(new SettlementCommand());
+        event.registerServerCommand(new WorldSettlementVoteCommand());
     }
 
     public static void sendState(EntityPlayerMP player) {

@@ -1,7 +1,9 @@
 package com.MechGaming.playersettlements.command;
 
 import com.MechGaming.playersettlements.common.SettlementService;
+import com.MechGaming.playersettlements.common.WorldSettlementDisbandService;
 import com.MechGaming.playersettlements.common.WorldSettlementSizeService;
+import com.MechGaming.playersettlements.config.SettlementConfig;
 import com.MechGaming.playersettlements.data.*;
 import net.minecraft.command.*;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -9,6 +11,7 @@ import net.minecraft.nbt.*;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.text.TextComponentString;
+import net.minecraft.world.WorldServer;
 import java.util.*;
 
 /** Text equivalents remain available on a dedicated server and for pack administration. */
@@ -18,17 +21,11 @@ public final class SettlementCommand extends CommandBase {
     @Override public String getUsage(ICommandSender sender){return "/playersettlements help";}
     @Override public int getRequiredPermissionLevel(){return 0;}
     @Override public void execute(MinecraftServer server,ICommandSender sender,String[] args)throws CommandException{
-        EntityPlayerMP p=getCommandSenderAsPlayer(sender);if(args.length==0||"help".equals(args[0])){help(sender);return;}
+        if(args.length==0||"help".equals(args[0])){help(sender);return;}
+        if("world_settlement".equals(args[0])){worldCommand(server,sender,args);return;}
+        EntityPlayerMP p=getCommandSenderAsPlayer(sender);
         String action=args[0],text="";int value=0;BlockPos pos=p.getPosition();NBTTagCompound payload=new NBTTagCompound();
         switch(action){
-            case "world_settlement": {
-                requireOp(p);int sizeIndex=args.length>1&&"size".equals(args[1])?2:1;
-                if(args.length!=sizeIndex+2)throw new WrongUsageException("/playersettlements world_settlement size <integer> <settlements|blocks|chunks>");
-                final String unit;try{unit=WorldSettlement.normalizeSizeUnit(args[sizeIndex+1]);}catch(IllegalArgumentException ex){throw new CommandException(ex.getMessage());}
-                int requested=parseInt(args[sizeIndex],1,WorldSettlement.maxSizeForUnit(unit));
-                try{int side=WorldSettlementSizeService.change(p,requested,unit);sender.sendMessage(new TextComponentString("World Settlement size set to "+requested+" "+unit+" ("+side+" x "+side+" blocks)."));}
-                catch(IllegalArgumentException ex){throw new CommandException(ex.getMessage());}return;
-            }
             case "list": for(Settlement s:SettlementService.data(p.world).settlements)sender.sendMessage(new TextComponentString(s.id+" | "+s.name+" | dimension "+s.dimension+" | flag "+s.flag+" | "+s.members.size()+" settlemates"));for(Proposal proposal:SettlementService.data(p.world).proposals)sender.sendMessage(new TextComponentString(proposal.id+" | PROPOSAL "+proposal.name+" | "+proposal.supporters.size()+" settlemates"));return;
             case "create_settlement":case "propose_settlement": requireOp(p);text=args.length>1?join(args,1):"Server Settlement";pos=p.getPosition().offset(p.getHorizontalFacing());break;
             case "propose": if(args.length<2)throw new WrongUsageException("/playersettlements propose <name> (hold a flag and look at the center)");text=join(args,1);pos=com.MechGaming.playersettlements.common.PlanningPreviewService.target(p);break;
@@ -57,13 +54,82 @@ public final class SettlementCommand extends CommandBase {
         }
         SettlementService.handle(p,action,pos,value,text,payload);
     }
+    private void worldCommand(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+        String subcommand = args.length > 1 ? args[1] : "";
+        try {
+            if (!sender.canUseCommand(2, getName())) throw new CommandException("Operator permission level 2 required.");
+            switch (subcommand) {
+                case "minimum_players": {
+                    if (args.length != 3) throw new WrongUsageException("/playersettlements world_settlement minimum_players <count>");
+                    int minimum = parseInt(args[2], 1, WorldSettlement.MAX_PLAYERS);
+                    WorldServer overworld = server.getWorld(0);
+                    if (overworld == null) throw new CommandException("The overworld is unavailable.");
+                    NBTTagCompound settings = new NBTTagCompound();
+                    settings.setInteger("worldSettlementMinimumPlayers", minimum);
+                    SettlementConfig.apply(settings);
+                    SettlementService.syncAll(overworld);
+                    sender.sendMessage(new TextComponentString("World Settlement minimum players set to " + minimum + "."));
+                    return;
+                }
+                case "delete": {
+                    if (args.length != 2) throw new WrongUsageException("/playersettlements world_settlement delete");
+                    String message = WorldSettlementDisbandService.remove(server);
+                    sender.sendMessage(new TextComponentString(message));
+                    for (EntityPlayerMP player : server.getPlayerList().getPlayers())
+                        if (player != sender) SettlementService.tell(player, message);
+                    return;
+                }
+                default: {
+                    int sizeIndex = "size".equals(subcommand) ? 2 : 1;
+                    if (args.length != sizeIndex + 2)
+                        throw new WrongUsageException("/playersettlements world_settlement <size|minimum_players|delete> ...");
+                    String unit = WorldSettlement.normalizeSizeUnit(args[sizeIndex + 1]);
+                    int requested = parseInt(args[sizeIndex], 1, WorldSettlement.maxSizeForUnit(unit));
+                    int side = WorldSettlementSizeService.change(server, requested, unit);
+                    sender.sendMessage(new TextComponentString("World Settlement size set to " + requested + " " + unit
+                            + " (" + side + " x " + side + " blocks)."));
+                }
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new CommandException(ex.getMessage());
+        }
+    }
     private static void requireOp(EntityPlayerMP p)throws CommandException{if(!SettlementService.isOperator(p))throw new CommandException("Operator permission level 2 required.");}
     private static NBTTagCompound parseNbt(String text)throws CommandException{try{return JsonToNBT.getTagFromJson(text);}catch(NBTException ex){throw new CommandException("Invalid NBT: "+ex.getMessage());}}
     private static String join(String[] a,int start){return String.join(" ",Arrays.copyOfRange(a,start,a.length));}
     private static String select(EntityPlayerMP p,String[] a,int start)throws CommandException{if(a.length<=start)throw new WrongUsageException("Provide a settlement name or UUID from /playersettlements list.");String text=join(a,start);for(Settlement s:SettlementService.data(p.world).settlements)if(s.id.toString().equals(text)||s.name.equalsIgnoreCase(text))return s.id.toString();for(Proposal s:SettlementService.data(p.world).proposals)if(s.id.toString().equals(text)||s.name.equalsIgnoreCase(text))return s.id.toString();throw new CommandException("No matching settlement or proposal.");}
     private static String applicant(EntityPlayerMP p,String text,NBTTagCompound payload)throws CommandException{Settlement s=SettlementService.targetOwned(p,payload);if(s!=null)for(Map.Entry<UUID,String> entry:s.requests.entrySet())if(entry.getKey().toString().equals(text)||entry.getValue().equalsIgnoreCase(text))return entry.getKey().toString();throw new CommandException("No pending request from that player in the selected settlement.");}
-    private static void help(ICommandSender sender){String[] help={"/playersettlements world_settlement size <integer> <settlements|blocks|chunks> (OP; resizes the World Settlement)","/playersettlements create_settlement [name] | propose_settlement [name] (OP; creates for the server, use the raised hand to join)","/playersettlements list | propose <name> | support <name/UUID> | cancel","/playersettlements join <name/UUID> | accept <player> | deny <player> | accepting <true|false> | leave","/playersettlements disband confirm (irreversible; consumes the existing flag)","/playersettlements zone corner <build|spawn> <allow|restrict> [x z] (select twice)","/playersettlements zone list | delete <UUID> | settings <UUID> {allowed:0b,preventBuild:1b,decay:0b,blacklist:\"minecraft:tnt\"}","/playersettlements zone around <distance> | config {requiredPlayers:2,defaultAllowed:0b}","/playersettlements room add <npcId> | room remove (stand inside the room)","/playersettlements blueprint save [radius] | blueprint preview | blueprint repair","/playersettlements raid start | raid stop","/playersettlements war offer <settlement> [minutes] [lives|beds] [lives] | war accept | war decline | war join | war leave | war start | war status | war surrender"};for(String line:help)sender.sendMessage(new TextComponentString(line));}
-    @Override public List<String> getTabCompletions(MinecraftServer server,ICommandSender sender,String[] args,BlockPos target){if(args.length==1)return getListOfStringsMatchingLastWord(args,"help","list","world_settlement","create_settlement","propose_settlement","propose","support","cancel","join","accept","deny","accepting","leave","disband","zone","config","room","blueprint","raid","war");if(args.length==2&&"world_settlement".equals(args[0]))return getListOfStringsMatchingLastWord(args,"size");if(args.length>=3&&"world_settlement".equals(args[0])&&((args.length==4&&"size".equals(args[1]))||(args.length==3&&!"size".equals(args[1]))))return getListOfStringsMatchingLastWord(args,"settlements","blocks","chunks");if(args.length==2&&"war".equals(args[0]))return getListOfStringsMatchingLastWord(args,"offer","accept","join","leave","start","status","surrender","decline");if(args.length==2&&"zone".equals(args[0]))return getListOfStringsMatchingLastWord(args,"corner","list","settings","delete","around");return Collections.emptyList();}
+    private static void help(ICommandSender sender) {
+        String[] help = {
+                "/playersettlements world_settlement size <integer> <settlements|blocks|chunks> (OP)",
+                "/playersettlements world_settlement minimum_players <count> (OP)",
+                "/playersettlements world_settlement delete (OP, returns the shared flag)",
+                "/playersettlements create_settlement [name] | propose_settlement [name] (OP; creates for the server, use the raised hand to join)",
+                "/playersettlements list | propose <name> | support <name/UUID> | cancel",
+                "/playersettlements join <name/UUID> | accept <player> | deny <player> | accepting <true|false> | leave",
+                "/playersettlements disband confirm (irreversible; consumes the existing flag)",
+                "/playersettlements zone corner <build|spawn> <allow|restrict> [x z] (select twice)",
+                "/playersettlements zone list | delete <UUID> | settings <UUID> {allowed:0b,preventBuild:1b,decay:0b,blacklist:\"minecraft:tnt\"}",
+                "/playersettlements zone around <distance> | config {requiredPlayers:2,defaultAllowed:0b}",
+                "/playersettlements room add <npcId> | room remove (stand inside the room)",
+                "/playersettlements blueprint save [radius] | blueprint preview | blueprint repair",
+                "/playersettlements raid start | raid stop",
+                "/playersettlements war offer <settlement> [minutes] [lives|beds] [lives] | war accept | war decline | war join | war leave | war start | war status | war surrender"
+        };
+        for (String line : help) sender.sendMessage(new TextComponentString(line));
+    }
+
+    @Override public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] args, BlockPos target) {
+        if (args.length == 1) return getListOfStringsMatchingLastWord(args,"help","list","world_settlement","create_settlement","propose_settlement","propose","support","cancel","join","accept","deny","accepting","leave","disband","zone","config","room","blueprint","raid","war");
+        if (args.length >= 2 && "world_settlement".equals(args[0]) && sender.canUseCommand(2, getName())) {
+            if (args.length == 2) return getListOfStringsMatchingLastWord(args, "size", "minimum_players", "delete");
+            if (args.length == 4 && "size".equals(args[1]) || args.length == 3 && args[1].matches("[0-9]+"))
+                return getListOfStringsMatchingLastWord(args, "settlements", "blocks", "chunks");
+        }
+        if (args.length==2 && "war".equals(args[0])) return getListOfStringsMatchingLastWord(args,"offer","accept","join","leave","start","status","surrender","decline");
+        if (args.length==2 && "zone".equals(args[0])) return getListOfStringsMatchingLastWord(args,"corner","list","settings","delete","around");
+        return Collections.emptyList();
+    }
 }
 
 

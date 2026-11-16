@@ -1,6 +1,7 @@
 package com.MechGaming.playersettlements.client;
 
 import com.MechGaming.playersettlements.PlayerSettlements;
+import com.MechGaming.playersettlements.registry.RegistryHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
@@ -56,6 +57,10 @@ public final class ClientEvents {
         if (code == suppressedDrop) { clear(mc.gameSettings.keyBindDrop); return; }
         if (Keyboard.isRepeatEvent()) return;
         if (mc.currentScreen != null) return;
+        if (mc.gameSettings.keyBindUseItem.isActiveAndMatches(code) && openLookedAtWorldFlag()) {
+            clear(mc.gameSettings.keyBindUseItem);
+            return;
+        }
         if (BOUNDARIES.isActiveAndMatches(code)) {
             state.boundaries = !state.boundaries;
             if (state.boundaries) state.send("sync", "");
@@ -121,7 +126,14 @@ public final class ClientEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void mouse(MouseEvent event) {
-        if (!state.planner || mc.player == null || mc.currentScreen != null) return;
+        if (mc.player == null || mc.currentScreen != null) return;
+        if (event.isButtonstate() && mc.gameSettings.keyBindUseItem.isActiveAndMatches(event.getButton() - 100)
+                && openLookedAtWorldFlag()) {
+            clear(mc.gameSettings.keyBindUseItem);
+            event.setCanceled(true);
+            return;
+        }
+        if (!state.planner) return;
         if (event.getDwheel() != 0) {
             state.slot = state.plannerSlot(1 - state.slot);
             event.setCanceled(true);
@@ -138,7 +150,7 @@ public final class ClientEvents {
     }
 
     private void interact() {
-        if (mc.player == null || mc.player.isDead) return;
+        if (mc.player == null || mc.player.isDead || openLookedAtWorldFlag()) return;
         RayTraceResult hit = mc.objectMouseOver;
         BlockPos target = hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK ? hit.getBlockPos() : mc.player.getPosition();
         if (state.slot == 0) {
@@ -196,6 +208,20 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public void gui(GuiOpenEvent event) { if (event.getGui() != null) state.planner = false; }
+
+    private boolean openLookedAtWorldFlag() {
+        RayTraceResult hit = mc.objectMouseOver;
+        if (hit == null || hit.typeOfHit != RayTraceResult.Type.BLOCK || mc.player == null || !mc.player.isEntityAlive()
+                || mc.player.isSpectator() || mc.player.getHeldItemMainhand().getItem() == RegistryHandler.DEV_TOOL
+                || !state.insideWorld()) return false;
+        BlockPos pos = hit.getBlockPos();
+        NBTTagCompound world = state.snapshot().getCompoundTag("worldSettlement");
+        if (!world.getBoolean("placed") || !world.hasKey("flag", 4) || world.getLong("flag") != pos.toLong()
+                || mc.world.getBlockState(pos).getBlock() != RegistryHandler.SETTLEMENT_FLAG) return false;
+        // Reading the synced menu doesn't require block-edit rights, including at protected spawn.
+        openWorld();
+        return true;
+    }
 
     @SubscribeEvent
     public void developerAirClick(PlayerInteractEvent.LeftClickEmpty event) {
@@ -332,8 +358,11 @@ public final class ClientEvents {
                     : state.snapshot().getInteger("requiredPlayers");
             String flagCount = state.snapshot().getBoolean("showFlagCount")
                     ? (worldFlag ? "World flags " : "Flags ") + flags + "/" + required + "    " : "";
-            drawCentered(flagCount + (worldFlag ? "Players in zone " : "Settlemates ") + supporters + "/" + people, x, y - 16,
-                    flags >= required && supporters >= people ? 0x85E68A : 0xF3CD83);
+            boolean showBeds = worldFlag && own.hasKey("requiredBeds", 3);
+            String bedCount = showBeds ? "    " + PlanningPreviews.bedsLabel(own) : "";
+            boolean bedsReady = !showBeds || own.getInteger("beds") >= own.getInteger("requiredBeds");
+            drawCentered(flagCount + (worldFlag ? "Players in zone " : "Settlemates ") + supporters + "/" + people + bedCount, x, y - 16,
+                    flags >= required && supporters >= people && bedsReady ? 0x85E68A : 0xF3CD83);
         } else {
             String action = entry.hasNoTags() ? "Look at or stand in Settlement"
                     : entry.getBoolean("proposal") ? "Support Settlement"
