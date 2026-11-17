@@ -18,6 +18,7 @@ public final class SettlementConfig {
     public static boolean worldSettlement=true,onlyWorldSettlement=true,showFlagCount=false,respawnOnlyInSettlements=true,defaultAllowed=true,
             protectClaims=true,preventBuildOutsideZones=false,decayOutsideZones=false,advancedZoneSettings=false,
             mobsAttackSettlement=false,requireMobZone=false,raidsWithoutRuin=false,warsWithoutRuin=false;
+    public static boolean worldSettlementRequireRespawnPoints=false,countWaystones=true;
     public static String worldSettlementSizeUnit="settlements";
     public static String[] settlementRequiredBlocks=new String[0],worldSettlementRequiredBlocks={"minecraft:bed"};
     public static String[] blacklist=new String[0];
@@ -68,6 +69,10 @@ public final class SettlementConfig {
         proposalMinutes=config.getInt("proposalMinutes","settlements",10,1,120,"Minutes before a submitted settlement proposal expires.");
         protectClaims=config.getBoolean("protectClaims","settlements",true,"Protect settlements from outsiders, explosions, fire and hostile block changes.");
         respawnOnlyInSettlements=config.getBoolean("respawnOnlyInSettlements","respawn",true,"Beds set respawn points only inside settlements. Outside beds still skip the night.");
+        worldSettlementRequireRespawnPoints=config.getBoolean("worldSettlementRequireRespawnPoints","respawn",false,
+                "Require one complete bed per online nonspectator when founding a World Settlement, with a floor of worldSettlementMinimumPlayers.");
+        countWaystones=config.getBoolean("countWaystones","respawn",true,
+                "Allow one placed Waystone inside the proposed World Settlement to satisfy the respawn point requirement. Requires worldSettlementRequireRespawnPoints.");
         maxSettlements=config.getInt("maxSettlements","limits",512,1,2048,"Maximum regular settlements per world.");
         maxZones=config.getInt("maxZones","limits",512,1,2048,"Maximum administrator build or spawn zones per world.");
         maxZoneSize=config.getInt("maxZoneSize","limits",4096,1,30000000,"Maximum administrator zone side length in blocks.");
@@ -106,6 +111,8 @@ public final class SettlementConfig {
         n.setBoolean("worldSettlement",worldSettlement);n.setBoolean("onlyWorldSettlement",onlyWorldSettlement);
         n.setBoolean("showFlagCount",showFlagCount);
         n.setBoolean("respawnOnlyInSettlements",respawnOnlyInSettlements);
+        n.setBoolean("worldSettlementRequireRespawnPoints",worldSettlementRequireRespawnPoints);
+        n.setBoolean("countWaystones",countWaystones);
         n.setInteger("worldSettlementSize",worldSettlementSize);n.setString("worldSettlementSizeUnit",worldSettlementSizeUnit);
         n.setInteger("worldSettlementFlags",worldSettlementFlags);n.setInteger("worldSettlementMinimumPlayers",worldSettlementMinimumPlayers);
         n.setString("settlementRequiredBlocks",String.join(",",settlementRequiredBlocks));
@@ -156,6 +163,8 @@ public final class SettlementConfig {
         worldSettlement=bool(n,"worldSettlement",worldSettlement);onlyWorldSettlement=bool(n,"onlyWorldSettlement",onlyWorldSettlement);
         showFlagCount=bool(n,"showFlagCount",showFlagCount);
         respawnOnlyInSettlements=bool(n,"respawnOnlyInSettlements",respawnOnlyInSettlements);
+        worldSettlementRequireRespawnPoints=bool(n,"worldSettlementRequireRespawnPoints",worldSettlementRequireRespawnPoints);
+        countWaystones=bool(n,"countWaystones",countWaystones);
         defaultAllowed=bool(n,"defaultAllowed",defaultAllowed);protectClaims=bool(n,"protectClaims",protectClaims);
         preventBuildOutsideZones=bool(n,"preventBuildOutsideZones",preventBuildOutsideZones);
         decayOutsideZones=bool(n,"decayOutsideZones",decayOutsideZones);advancedZoneSettings=bool(n,"advancedZoneSettings",advancedZoneSettings);
@@ -206,7 +215,7 @@ public final class SettlementConfig {
                 "requiredFlags","requiredPlayers","maxPlayers","proposalMinutes","protectClaims");
         config.getCategory("settlements").get("settlementRequiredBlocks").set(settlementRequiredBlocks);
         config.getCategory("settlements").get("worldSettlementRequiredBlocks").set(worldSettlementRequiredBlocks);
-        write(config,"respawn",values,"respawnOnlyInSettlements");
+        write(config,"respawn",values,"respawnOnlyInSettlements","worldSettlementRequireRespawnPoints","countWaystones");
         write(config,"limits",values,"maxSettlements","maxZones","maxZoneSize");
         write(config,"zones",values,"defaultAllowed","preventBuildOutsideZones","decayOutsideZones","advancedZoneSettings","decaySeconds","firstSettlementDistance");
         config.getCategory("zones").get("blacklist").set(blacklist);

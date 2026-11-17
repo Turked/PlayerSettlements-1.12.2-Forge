@@ -56,7 +56,7 @@ The flag uses MechGaming's model with red banner fabric and an oak log pole; the
 
 **Updating from Settlements**
 
-PlayerSettlements 1.0.0 uses mod ID `playersettlements` and command `/playersettlements`. Replace the previous jar on both server and clients. Existing configuration and NPC definitions migrate into `config/playersettlements/`; explicit new settings take precedence and conflicting old files are preserved as backups. Saved claim/feature records, player flag credits and NPC/raid tags retain their existing serialized keys. Legacy registry IDs are remapped to the new namespace.
+PlayerSettlements uses mod ID `playersettlements` and command `/playersettlements`. Replace the previous jar on both server and clients. Existing configuration and NPC definitions migrate into `config/playersettlements/`; explicit new settings take precedence and conflicting old files are preserved as backups. Saved claim/feature records, player flag credits and NPC/raid tags retain their existing serialized keys. Legacy registry IDs are remapped to the new namespace.
 
 **Working on the mod**
 
@@ -68,7 +68,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk8'
 .\gradlew.bat genIntellijRuns
 ```
 
-The installable jar is `build/libs/PlayerSettlements-1.0.0.jar`; install the same jar on the server and clients.
+The installable jar is `build/libs/PlayerSettlements-1.0.2.jar`. Install the same jar on the server and clients.
 
 `push-to-modpack` builds and copies that jar into an existing custom profile's `mods/` folder. Run `.\gradlew.bat push-to-modpack '-PmodpackDir=C:/Games/Minecraft/MyCustomModpack'` with the target game closed. The task preserves other files and rejects a differently named older PlayerSettlements jar to avoid duplicate versions.
 

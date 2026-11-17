@@ -27,7 +27,7 @@ import java.util.UUID;
 public final class PlanningPreviewService {
     private static final Map<UUID, Draft> DRAFTS = new HashMap<>();
     private static final Map<UUID, NBTTagList> LAST_SENT = new HashMap<>();
-    private static final Map<WorldServer, SettlementBlockRequirements.LoadedBeds> WORLD_BEDS = new HashMap<>();
+    private static final Map<WorldServer, SettlementBlockRequirements.LoadedRespawnPoints> WORLD_RESPAWN_POINTS = new HashMap<>();
     private static int broadcasts;
     private static final class Draft {
         final EntityPlayerMP holder;
@@ -91,7 +91,7 @@ public final class PlanningPreviewService {
     }
 
     public static void releaseDraft(EntityPlayerMP player) { DRAFTS.remove(player.getUniqueID()); LAST_SENT.remove(player.getUniqueID()); }
-    public static void clear() { DRAFTS.clear(); LAST_SENT.clear(); WORLD_BEDS.clear(); broadcasts = 0; }
+    public static void clear() { DRAFTS.clear(); LAST_SENT.clear(); WORLD_RESPAWN_POINTS.clear(); broadcasts = 0; }
 
     /** The block under the crosshair, or the holder's feet when no solid block is hit. */
     public static BlockPos target(EntityPlayerMP player) {
@@ -161,9 +161,10 @@ public final class PlanningPreviewService {
                 && (PlannerTracker.selection(player) == PlannerSelection.FLAG || physicalHolder(player) || frozen(draft));
     }
 
-    private static NBTTagList rows(boolean refreshBeds) {
+    private static NBTTagList rows(boolean refreshRespawnPoints) {
         NBTTagList previews = new NBTTagList();
         Set<WorldServer> scannedWorlds = new LinkedHashSet<>();
+        boolean countWaystones = SettlementService.worldCountsWaystones();
         for (Draft draft : DRAFTS.values()) {
             if (!active(draft)) continue;
             EntityPlayerMP holder = draft.holder;
@@ -181,26 +182,36 @@ public final class PlanningPreviewService {
             entry.setBoolean("world", world);
             entry.setBoolean("allowed", SettlementService.placementError(holder, pos) == null);
             entry.setBoolean("proposal", true); entry.setBoolean("live", true);
-            List<EntityPlayerMP> ready = readySupporters(holder, pos, radius);
+            List<EntityPlayerMP> ready;
+            int requiredPlayers;
             if (world) {
                 WorldSettlement boundary=SettlementService.worldDraft(holder.dimension,pos);
                 entry.setInteger("sizeBlocks",boundary.sideLength());
                 entry.setInteger("minX",boundary.minX());entry.setInteger("maxX",boundary.maxX());
                 entry.setInteger("minZ",boundary.minZ());entry.setInteger("maxZ",boundary.maxZ());
                 WorldServer level = holder.getServerWorld();
-                if (refreshBeds && scannedWorlds.add(level)) {
-                    WORLD_BEDS.computeIfAbsent(level, SettlementBlockRequirements.LoadedBeds::new).update();
+                if (refreshRespawnPoints && scannedWorlds.add(level)) {
+                    WORLD_RESPAWN_POINTS.computeIfAbsent(level, SettlementBlockRequirements.LoadedRespawnPoints::new)
+                            .update(countWaystones);
                 }
-                SettlementBlockRequirements.LoadedBeds beds = WORLD_BEDS.get(level);
-                entry.setInteger("beds", beds == null ? -1 : beds.countIn(boundary));
-                entry.setInteger("requiredBeds", SettlementBlockRequirements.requiredBeds(SettlementConfig.worldSettlementRequiredBlocks));
+                SettlementBlockRequirements.LoadedRespawnPoints index = WORLD_RESPAWN_POINTS.get(level);
+                SettlementBlockRequirements.RespawnCounts counts = index == null
+                        ? SettlementBlockRequirements.RespawnCounts.PENDING : index.countIn(boundary, countWaystones);
+                List<EntityPlayerMP> participants = SettlementService.onlineParticipants(level);
+                requiredPlayers = SettlementService.worldRequiredPlayers(participants.size());
+                entry.setInteger("beds", counts.beds);
+                entry.setInteger("requiredBeds", SettlementService.worldRequiredBeds(participants.size()));
+                if (counts.waystones > 0) entry.setInteger("waystones", counts.waystones);
                 ready = new ArrayList<>();
-                for (EntityPlayerMP player : SettlementService.onlineParticipants(holder.world)) {
+                for (EntityPlayerMP player : participants) {
                     if (boundary.contains(player.dimension,player.getPosition())) ready.add(player);
                 }
+            } else {
+                ready = readySupporters(holder, pos, radius);
+                requiredPlayers = SettlementConfig.requiredPlayers;
             }
             entry.setInteger("players", ready.size());
-            entry.setInteger("requiredPlayers", world ? Math.max(SettlementConfig.worldSettlementMinimumPlayers,SettlementService.onlineParticipants(holder.world).size()) : SettlementConfig.requiredPlayers);
+            entry.setInteger("requiredPlayers", requiredPlayers);
             entry.setInteger("maxPlayers", world ? WorldSettlement.MAX_PLAYERS : SettlementConfig.maxPlayers);
             entry.setBoolean("full", !world && ready.size() >= SettlementConfig.maxPlayers);
             NBTTagList readyIds = new NBTTagList();
@@ -208,7 +219,7 @@ public final class PlanningPreviewService {
             entry.setTag("readyIds", readyIds);
             previews.appendTag(entry);
         }
-        if (refreshBeds) WORLD_BEDS.keySet().retainAll(scannedWorlds);
+        if (refreshRespawnPoints) WORLD_RESPAWN_POINTS.keySet().retainAll(scannedWorlds);
         return previews;
     }
 

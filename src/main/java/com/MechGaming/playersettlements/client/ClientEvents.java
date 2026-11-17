@@ -354,15 +354,18 @@ public final class ClientEvents {
             int required = state.snapshot().getInteger(worldFlag ? "requiredWorldFlags" : "requiredFlags");
             NBTTagCompound own = PlanningPreviews.own();
             int supporters = own.hasNoTags() ? 1 : own.getInteger("players");
-            int people = worldFlag ? Math.max(state.snapshot().getInteger("onlinePlayers"), state.snapshot().getInteger("worldSettlementMinimumPlayers"))
-                    : state.snapshot().getInteger("requiredPlayers");
+            int people = state.snapshot().getInteger("requiredPlayers");
+            if (worldFlag) {
+                people = own.hasKey("requiredPlayers", 3) ? own.getInteger("requiredPlayers")
+                        : Math.max(state.snapshot().getInteger("onlinePlayers"), state.snapshot().getInteger("worldSettlementMinimumPlayers"));
+            }
             String flagCount = state.snapshot().getBoolean("showFlagCount")
                     ? (worldFlag ? "World flags " : "Flags ") + flags + "/" + required + "    " : "";
-            boolean showBeds = worldFlag && own.hasKey("requiredBeds", 3);
-            String bedCount = showBeds ? "    " + PlanningPreviews.bedsLabel(own) : "";
-            boolean bedsReady = !showBeds || own.getInteger("beds") >= own.getInteger("requiredBeds");
-            drawCentered(flagCount + (worldFlag ? "Players in zone " : "Settlemates ") + supporters + "/" + people + bedCount, x, y - 16,
-                    flags >= required && supporters >= people && bedsReady ? 0x85E68A : 0xF3CD83);
+            boolean showRespawns = worldFlag && PlanningPreviews.showsRespawnRequirement(own);
+            boolean respawnsReady = !showRespawns || PlanningPreviews.respawnRequirementMet(own);
+            drawCentered(flagCount + (worldFlag ? "Players in zone " : "Settlemates ") + supporters + "/" + people, x, y - 16,
+                    flags >= required && supporters >= people && respawnsReady ? 0x85E68A : 0xF3CD83,
+                    showRespawns ? own : null);
         } else {
             String action = entry.hasNoTags() ? "Look at or stand in Settlement"
                     : entry.getBoolean("proposal") ? "Support Settlement"
@@ -381,12 +384,26 @@ public final class ClientEvents {
     }
 
     private void drawCentered(String text, int x, int y, int color) {
-        int width = mc.fontRenderer.getStringWidth(text);
+        drawCentered(text, x, y, color, null);
+    }
+
+    private void drawCentered(String text, int x, int y, int color, NBTTagCompound respawnPreview) {
+        int textWidth = mc.fontRenderer.getStringWidth(text);
+        String respawnText = respawnPreview == null ? "" : PlanningPreviews.respawnRequirementLabel(respawnPreview);
+        int respawnGap = 8;
+        int width = textWidth + (respawnPreview == null ? 0
+                : respawnGap + PlanningPreviews.RESPAWN_ICON_SPACE + mc.fontRenderer.getStringWidth(respawnText));
         float scale = Math.min(1F, (new ScaledResolution(mc).getScaledWidth() - 16F) / Math.max(1, width));
         GlStateManager.pushMatrix();
         GlStateManager.translate(x, y, 0);
         GlStateManager.scale(scale, scale, 1);
-        mc.fontRenderer.drawStringWithShadow(text, -width / 2F, 0, color);
+        float left = -width / 2F;
+        mc.fontRenderer.drawStringWithShadow(text, left, 0, color);
+        if (respawnPreview != null) {
+            float iconX = left + textWidth + respawnGap;
+            PlanningPreviews.drawRespawnIcon(mc, respawnPreview, iconX, 0);
+            mc.fontRenderer.drawStringWithShadow(respawnText, iconX + PlanningPreviews.RESPAWN_ICON_SPACE, 0, color);
+        }
         GlStateManager.popMatrix();
     }
 }

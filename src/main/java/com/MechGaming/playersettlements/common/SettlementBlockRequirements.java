@@ -4,6 +4,8 @@ import com.MechGaming.playersettlements.data.WorldSettlement;
 import io.netty.buffer.Unpooled;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBed;
+import net.minecraft.block.properties.IProperty;
+import net.minecraft.block.properties.PropertyBool;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.network.PacketBuffer;
@@ -35,6 +37,7 @@ public final class SettlementBlockRequirements {
     public static final int MAX_ENTRIES = 64, MAX_COUNT = 4096, MAX_TEXT = 2048;
     private static final int SECTIONS_PER_TICK = 32, MAX_JOBS = 64, MAX_CHUNKS = 16384;
     private static final String VANILLA_BED = "minecraft:bed";
+    private static final ResourceLocation WAYSTONE = new ResourceLocation("waystones", "waystone");
     private static final String NO_BED_FOUND = "No bed found in the zone";
     private static final Map<Key, Job> JOBS = new LinkedHashMap<>();
     private static long clock;
@@ -96,70 +99,127 @@ public final class SettlementBlockRequirements {
     }
 
     /** Use the live server tile entities so founding can answer before the next planner update. */
-    public static String worldBedError(WorldServer world, WorldSettlement area, int required) {
+    public static String worldRespawnPointError(WorldServer world, WorldSettlement area, int required, boolean countWaystones) {
         if (required == 0) return null;
         Set<BlockPos> counted = new HashSet<>();
         for (TileEntity tile : world.loadedTileEntityList) {
-            if (tile instanceof TileEntityBed && !tile.isInvalid() && completeVanillaBedIn(world, area, tile.getPos())
-                    && counted.add(tile.getPos()) && counted.size() >= required) return null;
+            if (tile.isInvalid()) continue;
+            BlockPos pos = tile.getPos();
+            if (tile instanceof TileEntityBed && completeVanillaBedIn(world, area, pos)
+                    && counted.add(pos) && counted.size() >= required) return null;
+            if (countWaystones && isWaystoneTile(tile) && area.contains(area.dimension, pos)
+                    && completeWaystone(world, pos)) return null;
         }
         return counted.isEmpty() ? NO_BED_FOUND : missingBlockMessage(Blocks.BED, counted.size(), required);
     }
 
     /** One rolling snapshot per dimension gives moving previews a count with bounded work. */
-    static final class LoadedBeds {
+    static final class LoadedRespawnPoints {
         private static final int TILES_PER_UPDATE = 4096;
         private final WorldServer world;
-        private final Map<Long, Integer> countsByCenter = new HashMap<>();
-        private NavigableMap<Integer, Set<BlockPos>> pending = new TreeMap<>();
-        private NavigableMap<Integer, Set<BlockPos>> complete;
+        private final Map<Long, RespawnCounts> countsByCenter = new HashMap<>();
+        private NavigableMap<Integer, Map<BlockPos, RespawnPoint>> pending = new TreeMap<>();
+        private NavigableMap<Integer, Map<BlockPos, RespawnPoint>> complete;
         private TileEntity[] tiles;
         private int cursor;
         private int countedSide;
+        private boolean countWaystones;
 
-        LoadedBeds(WorldServer world) { this.world = world; }
+        LoadedRespawnPoints(WorldServer world) { this.world = world; }
 
-        void update() {
-            // Vanilla beds have tile entities. The list contains only loaded entities and is
+        void update(boolean includeWaystones) {
+            setCountWaystones(includeWaystones);
+            // The list contains only loaded tile entities and is
             // copied on the server thread so entries cannot shift while a census spans updates.
             if (tiles == null) tiles = world.loadedTileEntityList.toArray(new TileEntity[0]);
             int end = Math.min(tiles.length, cursor + TILES_PER_UPDATE);
             for (; cursor < end; cursor++) {
                 TileEntity tile = tiles[cursor];
-                if (tile instanceof TileEntityBed && !tile.isInvalid() && vanillaBedFoot(world, tile.getPos()) != null) {
-                    BlockPos head = tile.getPos();
-                    pending.computeIfAbsent(head.getX(), x -> new LinkedHashSet<>()).add(head.toImmutable());
+                if (tile.isInvalid()) continue;
+                BlockPos pos = tile.getPos();
+                if (tile instanceof TileEntityBed && vanillaBedFoot(world, pos) != null) {
+                    pending.computeIfAbsent(pos.getX(), x -> new LinkedHashMap<>()).put(pos.toImmutable(), RespawnPoint.BED);
+                } else if (countWaystones && isWaystoneTile(tile) && completeWaystone(world, pos)) {
+                    pending.computeIfAbsent(pos.getX(), x -> new LinkedHashMap<>()).put(pos.toImmutable(), RespawnPoint.WAYSTONE);
                 }
             }
             if (cursor == tiles.length) {
                 complete = pending;
-                pending = new TreeMap<>();
-                tiles = null;
-                cursor = 0;
+                resetScan();
             }
             countsByCenter.clear();
         }
 
-        int countIn(WorldSettlement area) {
-            if (complete == null) return -1;
+        RespawnCounts countIn(WorldSettlement area, boolean includeWaystones) {
+            setCountWaystones(includeWaystones);
+            if (complete == null) return RespawnCounts.PENDING;
             if (countedSide != area.sideLength()) {
                 countedSide = area.sideLength();
                 countsByCenter.clear();
             }
             long center = ChunkPos.asLong(area.flag.getX(), area.flag.getZ());
-            return countsByCenter.computeIfAbsent(center, key -> countMatchingBeds(area));
+            return countsByCenter.computeIfAbsent(center, key -> countMatchingPoints(area));
         }
 
-        private int countMatchingBeds(WorldSettlement area) {
-            int count = 0;
-            if (area.minX() > area.maxX()) return count;
-            for (Set<BlockPos> column : complete.subMap(area.minX(), true, area.maxX(), true).values()) {
-                for (BlockPos head : column) {
-                    if (completeVanillaBedIn(world, area, head)) count++;
+        private void setCountWaystones(boolean includeWaystones) {
+            if (countWaystones == includeWaystones) return;
+            countWaystones = includeWaystones;
+            resetScan();
+            countsByCenter.clear();
+        }
+
+        private void resetScan() {
+            pending = new TreeMap<>();
+            tiles = null;
+            cursor = 0;
+        }
+
+        private RespawnCounts countMatchingPoints(WorldSettlement area) {
+            int beds = 0, waystones = 0;
+            if (area.minX() > area.maxX()) return new RespawnCounts(0, 0);
+            for (Map<BlockPos, RespawnPoint> column : complete.subMap(area.minX(), true, area.maxX(), true).values()) {
+                for (Map.Entry<BlockPos, RespawnPoint> entry : column.entrySet()) {
+                    BlockPos pos = entry.getKey();
+                    if (entry.getValue() == RespawnPoint.BED) {
+                        if (completeVanillaBedIn(world, area, pos)) beds++;
+                    } else if (countWaystones && area.contains(area.dimension, pos) && completeWaystone(world, pos)) {
+                        waystones++;
+                    }
                 }
             }
-            return count;
+            return new RespawnCounts(beds, waystones);
         }
+    }
+
+    private enum RespawnPoint { BED, WAYSTONE }
+
+    static final class RespawnCounts {
+        static final RespawnCounts PENDING = new RespawnCounts(-1, 0);
+        final int beds, waystones;
+
+        private RespawnCounts(int beds, int waystones) {
+            this.beds = beds;
+            this.waystones = waystones;
+        }
+    }
+
+    private static boolean isWaystoneTile(TileEntity tile) {
+        return WAYSTONE.equals(TileEntity.getKey(tile.getClass()));
+    }
+
+    /** Waystones 4.1.0 uses one tile at each half and can give the top the default facing. */
+    private static boolean completeWaystone(WorldServer world, BlockPos pos) {
+        BlockPos top = pos.up();
+        if (top.getY() >= world.getHeight() || !world.isBlockLoaded(pos)) return false;
+        IBlockState lower = world.getBlockState(pos);
+        Block block = lower.getBlock();
+        if (!WAYSTONE.equals(block.getRegistryName())) return false;
+        IProperty<?> baseProperty = block.getBlockState().getProperty("base");
+        if (!(baseProperty instanceof PropertyBool)) return false;
+        PropertyBool base = (PropertyBool) baseProperty;
+        if (!lower.getValue(base)) return false;
+        IBlockState upper = world.getBlockState(top); // Same loaded column as the base.
+        return upper.getBlock() == block && !upper.getValue(base);
     }
 
     private static boolean completeVanillaBedIn(WorldServer world, WorldSettlement area, BlockPos head) {

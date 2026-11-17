@@ -3,6 +3,7 @@ package com.MechGaming.playersettlements.client;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.util.math.BlockPos;
@@ -20,12 +21,14 @@ import java.util.Map;
 @SideOnly(Side.CLIENT)
 public final class SettlementScreen extends GuiScreen {
     private enum Page { HOME, WORLD, WORLD_DISBAND_CONFIRM, SETTLEMENTS, INBOX, PROPOSE, CONFIRM, LEAVE, CONFIG, ZONES, ZONE, BLUEPRINT, WAR, WAR_OFFER, ROOM }
-    private static final String[] CONFIG_KEYS = { "worldSettlement", "onlyWorldSettlement", "showFlagCount", "respawnOnlyInSettlements", "worldSettlementSize", "worldSettlementSizeUnit", "worldSettlementMinimumPlayers", "worldSettlementFlags", "worldSettlementRequiredBlocks", "settlementRequiredBlocks", "radius", "requiredFlags", "requiredPlayers", "maxPlayers", "defaultAllowed", "protectClaims",
+    private static final String[] CONFIG_KEYS = { "worldSettlement", "onlyWorldSettlement", "showFlagCount", "respawnOnlyInSettlements",
+            "worldSettlementRequireRespawnPoints", "countWaystones", "worldSettlementSize", "worldSettlementSizeUnit", "worldSettlementMinimumPlayers", "worldSettlementFlags", "worldSettlementRequiredBlocks", "settlementRequiredBlocks", "radius", "requiredFlags", "requiredPlayers", "maxPlayers", "defaultAllowed", "protectClaims",
             "preventBuildOutsideZones", "decayOutsideZones", "advancedZoneSettings", "mobsAttackSettlement", "requireMobZone",
             "raidsWithoutRuin", "warsWithoutRuin", "spawnMinDistance", "spawnMaxDistance", "mobDestruction", "mobPlacement", "autoRepair",
             "enableNpcs", "maxNpcs", "maxBlueprintVolume", "raidWaves", "raidMobsPerWave", "raidRewardEmeralds",
             "firstSettlementDistance", "decaySeconds", "blacklist", "warGhostProtection" };
-    private static final String[] CONFIG_LABELS = { "World Settlement", "Only World Settlement", "Show flag counts", "Bed respawns only inside settlements", "World size", "World size unit (settlements/blocks/chunks)", "Minimum online World players", "Shared World flags", "World required blocks (IDs/counts)", "Settlement required blocks (IDs/counts)", "Settlement radius", "Flags required", "Settlemates required", "Maximum Settlemates", "Unzoned land allowed",
+    private static final String[] CONFIG_LABELS = { "World Settlement", "Only World Settlement", "Show flag counts", "Bed respawns only inside settlements",
+            "Require World respawn points", "Count Waystones", "World size", "World size unit (settlements/blocks/chunks)", "Minimum online World players", "Shared World flags", "World required blocks (IDs/counts)", "Settlement required blocks (IDs/counts)", "Settlement radius", "Flags required", "Settlemates required", "Maximum Settlemates", "Unzoned land allowed",
             "Protect member claims", "Prevent building in restricted land", "Decay in restricted land", "Advanced per-zone settings",
             "Mobs attack settlements", "Require a mob spawning zone", "Raids without ruin", "Wars without ruin", "Minimum mob spawn distance",
             "Maximum mob spawn distance", "Raid mobs may destroy blocks", "Raid mobs may place blocks", "Repair using inventory materials",
@@ -62,7 +65,7 @@ public final class SettlementScreen extends GuiScreen {
             for (String key : CONFIG_KEYS) {
                 if (isText(key)) values.put(key, config.getString(key));
                 else if (isNumber(key)) values.put(key, Integer.toString(config.getInteger(key)));
-                else toggles.put(key, config.getBoolean(key));
+                else toggles.put(key, ("countWaystones".equals(key) && !config.hasKey(key)) || config.getBoolean(key));
             }
         } else if (page == Page.ZONE) {
             for (String key : new String[] { "allowed", "preventBuild", "decay" }) toggles.put(key, this.selected.getBoolean(key));
@@ -305,10 +308,15 @@ public final class SettlementScreen extends GuiScreen {
 
     private void configPage() {
         if (!state.operator()) { lines.add("Operator permission is required; wait for server sync or ask an operator."); return; }
-        for (int i = index; i < CONFIG_KEYS.length && i < index + rows; i++) {
+        boolean showWaystones = toggles.get("worldSettlementRequireRespawnPoints");
+        int visible = 0;
+        for (int i = 0; i < CONFIG_KEYS.length; i++) {
             String key = CONFIG_KEYS[i];
+            if (!showWaystones && "countWaystones".equals(key)) continue;
+            int row = visible++ - index;
+            if (row < 0 || row >= rows) continue;
             String label = CONFIG_LABELS[i];
-            int y = top + 12 + (i - index) * 25;
+            int y = top + 12 + row * 25;
             if (isNumber(key) || isText(key)) {
                 lines.add(label);
                 field(key, left + 280, y, 125, isText(key) ? 2048 : 8);
@@ -321,7 +329,7 @@ public final class SettlementScreen extends GuiScreen {
             }
         }
         button(left + 315, height - 29, 95, "Save & close", () -> save(false));
-        pagination(CONFIG_KEYS.length, rows);
+        pagination(visible, rows);
     }
 
     private void zonesPage() {
@@ -549,9 +557,12 @@ public final class SettlementScreen extends GuiScreen {
         }
         if (isWorldProposal()) {
             NBTTagCompound preview = PlanningPreviews.own();
-            if (preview.hasKey("requiredBeds", 3) && preview.getInteger("x") == position.getX()
+            if (PlanningPreviews.showsRespawnRequirement(preview) && preview.getInteger("x") == position.getX()
                     && preview.getInteger("y") == position.getY() && preview.getInteger("z") == position.getZ()) {
-                fontRenderer.drawStringWithShadow(PlanningPreviews.bedsLabel(preview), left + 2, top + 29, 0xDDDDDD);
+                PlanningPreviews.drawRespawnIcon(mc, preview, left + 2, top + 29);
+                fontRenderer.drawStringWithShadow(PlanningPreviews.respawnRequirementLabel(preview),
+                        left + 2 + PlanningPreviews.RESPAWN_ICON_SPACE, top + 29, 0xDDDDDD);
+                GlStateManager.enableDepth();
             }
         }
         for (GuiTextField field : fields.values()) field.drawTextBox();

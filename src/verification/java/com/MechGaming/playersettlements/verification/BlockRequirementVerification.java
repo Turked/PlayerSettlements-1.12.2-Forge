@@ -3,10 +3,15 @@ package com.MechGaming.playersettlements.verification;
 import com.MechGaming.playersettlements.common.SettlementBlockRequirements;
 import com.MechGaming.playersettlements.data.WorldSettlement;
 import net.minecraft.block.BlockBed;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.properties.PropertyBool;
+import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityBed;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
@@ -22,6 +27,8 @@ import sun.misc.Unsafe;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Exercises the scanner against actual vanilla chunk sections and bed states, without starting a server. */
 public final class BlockRequirementVerification {
@@ -46,23 +53,23 @@ public final class BlockRequirementVerification {
             BlockPos head=new BlockPos(8,64,8),foot=head.south();
             IBlockState headState=Blocks.BED.getDefaultState().withProperty(BlockBed.PART,BlockBed.EnumPartType.HEAD).withProperty(BlockBed.FACING,EnumFacing.NORTH);
             IBlockState footState=headState.withProperty(BlockBed.PART,BlockBed.EnumPartType.FOOT);
-            check("No bed found in the zone".equals(SettlementBlockRequirements.worldBedError(world,area,1)),"An empty World draft reports the bed error immediately");
+            check("No bed found in the zone".equals(SettlementBlockRequirements.worldRespawnPointError(world,area,1,false)),"An empty World draft reports the bed error immediately");
             put(chunk,head,headState);put(chunk,foot,footState);
             TileEntityBed bed=new TileEntityBed();bed.setPos(head);
             chunk.getTileEntityMap().put(head,bed);world.loadedTileEntityList.add(bed);
-            check(SettlementBlockRequirements.worldBedError(world,area,1)==null,"A newly placed World bed counts before the next preview or scan tick");
-            check(SettlementBlockRequirements.worldBedError(world,area,2).contains("1/2 found"),"World bed counts below a custom minimum report the shortage immediately");
+            check(SettlementBlockRequirements.worldRespawnPointError(world,area,1,false)==null,"A newly placed World bed counts before the next preview or scan tick");
+            check(SettlementBlockRequirements.worldRespawnPointError(world,area,2,false).contains("1/2 found"),"World bed counts below a custom minimum report the shortage immediately");
             check(SettlementBlockRequirements.check(world,area,new String[]{"minecraft:bed"}).satisfied(),"One complete bed satisfies the default requirement immediately");
             check(await(world,area,new String[]{"minecraft:bed=2"}).message.contains("1/2 found"),"A partial bed requirement reports the number of complete beds");
             put(chunk,foot,Blocks.AIR.getDefaultState());
-            check("No bed found in the zone".equals(SettlementBlockRequirements.worldBedError(world,area,1)),"World founding rejects a bed broken after the last preview immediately");
+            check("No bed found in the zone".equals(SettlementBlockRequirements.worldRespawnPointError(world,area,1,false)),"World founding rejects a bed broken after the last preview immediately");
             check(!SettlementBlockRequirements.check(world,area,new String[]{"minecraft:bed"}).satisfied(),"Removing a cached bed foot invalidates the successful witness");
             SettlementBlockRequirements.clear(world);put(chunk,foot,footState.withProperty(BlockBed.FACING,EnumFacing.SOUTH));
             check(await(world,area,new String[]{"minecraft:bed"}).message.equals("No bed found in the zone"),"Mismatched bed facing never counts as a complete bed");
             check(await(world,area,new String[]{"minecraft:chest","minecraft:bed"}).message.equals("No bed found in the zone"),"A missing bed is reported even when another required block is missing");
             put(chunk,foot,footState);SettlementBlockRequirements.clear(world);
             WorldSettlement headOnly=WorldSettlement.forSize(0,head,1);
-            check("No bed found in the zone".equals(SettlementBlockRequirements.worldBedError(world,headOnly,1)),"Both World bed halves must be inside the draft");
+            check("No bed found in the zone".equals(SettlementBlockRequirements.worldRespawnPointError(world,headOnly,1,false)),"Both World bed halves must be inside the draft");
             check(await(world,headOnly,new String[]{"minecraft:bed"}).status==SettlementBlockRequirements.Status.MISSING,"Both bed halves must fit within the proposed boundary");
             SettlementBlockRequirements.clear(world);
             put(chunk,new BlockPos(10,64,8),Blocks.STONE.getDefaultState());put(chunk,new BlockPos(11,64,8),Blocks.STONE.getDefaultState());
@@ -72,12 +79,52 @@ public final class BlockRequirementVerification {
             SettlementBlockRequirements.clear(world);
             check(await(world,area,new String[]{"minecraft:chest"}).status==SettlementBlockRequirements.Status.MISSING,"Unmatched section palettes finish with a missing requirement");
             check(SettlementBlockRequirements.check(world,area,new String[]{"missing_mod:unknown"}).message.contains("Unknown required block"),"Unknown installed block IDs give actionable feedback");
+            verifyWaystone(world, area);
             check(world.unloadedReads==0,"Scanning never reads blocks from an unloaded chunk");
             WorldSettlement otherDimension=WorldSettlement.forSize(-1,head,33);
             check(SettlementBlockRequirements.check(world,otherDimension,new String[]{"minecraft:bed"}).status==SettlementBlockRequirements.Status.MISSING,"Requirements cannot borrow blocks from another dimension");
         } finally {SettlementBlockRequirements.clearAll();}
         System.out.println("Passed "+checks+" block requirement parser, bed and loaded-section checks.");
     }
+
+    private static void verifyWaystone(FakeWorld world, WorldSettlement area) {
+        TileEntity.register("waystones:waystone", TestWaystoneTile.class);
+        BlockPos base = new BlockPos(9, 64, 9);
+        TileEntity tile = new TestWaystoneTile();
+        tile.setPos(base);
+        world.loadedTileEntityList.add(tile);
+        IBlockState state = new TestWaystoneBlock().getDefaultState();
+        world.testStates.put(base, state.withProperty(TestWaystoneBlock.BASE, true));
+        check(SettlementBlockRequirements.worldRespawnPointError(world, area, 9, true) != null,
+                "A Waystone base without its top cannot satisfy the respawn requirement");
+        world.testStates.put(base.up(), state.withProperty(TestWaystoneBlock.BASE, false));
+        check(SettlementBlockRequirements.worldRespawnPointError(world, area, 9, true) == null,
+                "One complete Waystone satisfies the respawn requirement immediately");
+        check(SettlementBlockRequirements.worldRespawnPointError(world, area, 9, false) != null,
+                "A Waystone cannot satisfy the requirement when the alternative is disabled");
+        WorldSettlement outside = WorldSettlement.forSize(0, base.north(), 1);
+        check(SettlementBlockRequirements.worldRespawnPointError(world, outside, 9, true) != null,
+                "A Waystone outside the World proposal cannot satisfy the requirement");
+        world.testStates.remove(base.up());
+        check(SettlementBlockRequirements.worldRespawnPointError(world, area, 9, true) != null,
+                "Removing the Waystone top revokes the bypass immediately");
+        world.testStates.remove(base);
+        world.loadedTileEntityList.remove(tile);
+    }
+
+    public static final class TestWaystoneTile extends TileEntity { }
+
+    private static final class TestWaystoneBlock extends Block {
+        private static final PropertyBool BASE = PropertyBool.create("base");
+
+        TestWaystoneBlock() {
+            super(Material.ROCK);
+            setRegistryName("waystones", "waystone");
+        }
+
+        @Override protected BlockStateContainer createBlockState() { return new BlockStateContainer(this, BASE); }
+    }
+
     private static SettlementBlockRequirements.Result await(FakeWorld world,WorldSettlement area,String[] required) {
         SettlementBlockRequirements.Result result=SettlementBlockRequirements.check(world,area,required);
         for(int tick=0;tick<200&&result.pending();tick++) {SettlementBlockRequirements.tick();result=SettlementBlockRequirements.check(world,area,required);}
@@ -94,13 +141,15 @@ public final class BlockRequirementVerification {
     /** Only world lookup is stubbed; chunks, section palettes and bed block states are vanilla objects. */
     private static final class FakeWorld extends WorldServer {
         private ChunkProviderServer loaded;int unloadedReads;
+        private Map<BlockPos, IBlockState> testStates;
         private FakeWorld() {super(null,null,null,0,new Profiler());}
         static FakeWorld create() throws Exception {
             Field field=Unsafe.class.getDeclaredField("theUnsafe");field.setAccessible(true);
             FakeWorld world=(FakeWorld)((Unsafe)field.get(null)).allocateInstance(FakeWorld.class);
             Field provider=World.class.getDeclaredField("provider");provider.setAccessible(true);provider.set(world,new WorldProviderSurface());
             Field tiles=World.class.getDeclaredField("loadedTileEntityList");tiles.setAccessible(true);tiles.set(world,new ArrayList<>());
-            world.provider.setDimension(0);world.loaded=new ChunkProviderServer(world,null,null);return world;
+            world.provider.setDimension(0);world.loaded=new ChunkProviderServer(world,null,null);
+            world.testStates=new HashMap<>();return world;
         }
         Chunk addChunk(int x,int z) {Chunk chunk=new Chunk(this,x,z);loaded.id2ChunkMap.put(ChunkPos.asLong(x,z),chunk);return chunk;}
         @Override public ChunkProviderServer getChunkProvider() {return loaded;}
@@ -109,6 +158,8 @@ public final class BlockRequirementVerification {
         @Override public IBlockState getBlockState(BlockPos pos) {
             Chunk chunk=loaded.getLoadedChunk(pos.getX()>>4,pos.getZ()>>4);
             if(chunk==null) {unloadedReads++;throw new AssertionError("Unexpected unloaded block read");}
+            IBlockState testState=testStates.get(pos);
+            if(testState!=null)return testState;
             return chunk.getBlockState(pos);
         }
     }

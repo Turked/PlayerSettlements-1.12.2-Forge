@@ -13,7 +13,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk8'
 .\gradlew.bat genIntellijRuns
 ```
 
-The build creates `build/libs/PlayerSettlements-1.0.0.jar`, regenerates resources, and runs the automated verification tasks. `runData` runs DataGen by itself; it is an alias for `generateResources`. After `genIntellijRuns` completes, use the generated `runClient` configuration in IntelliJ.
+The build creates `build/libs/PlayerSettlements-1.0.2.jar`, regenerates resources, and runs the automated verification tasks. `runData` is an alias for `generateResources` and runs DataGen by itself. After `genIntellijRuns` completes, use the generated `runClient` configuration in IntelliJ.
 
 Minecraft 1.12.2 predates the modern Forge DataGenerator API and native item/block tags. `src/datagen/java/com/MechGaming/playersettlements/datagen/PlayerSettlementsDataGenerator.java` is the Java 8 DataGen entry point. It generates metadata, the flag recipe, item/model references, blockstates, `en_us.lang`, and a default NPC definition into `src/generated/resources`. Do not edit generated files. Edit the generator or provide an intentional override under `src/main/resources` instead. No unused tag files are generated.
 
@@ -73,11 +73,15 @@ S:worldSettlementRequiredBlocks <
 
 Regular settlements require no blocks by default; World founding requires one complete placed bed inside its proposed boundary. Entries accept a block registry ID or a quantity such as `minecraft:chest=2`. Repeating an ID adds its quantities. Installed mod block IDs work too; an unknown ID prevents founding with a clear error.
 
-The World planner and naming screen show **Beds in zone current/required**. The current count covers complete vanilla beds in loaded chunks within the proposed bounds. The requirement comes from `worldSettlementRequiredBlocks`.
+The World planner and naming screen show **Beds in zone current/required**. The current count covers complete vanilla beds in loaded chunks within the proposed bounds.
+
+In the `respawn` config section, `worldSettlementRequireRespawnPoints` defaults to `false`, so the bed target comes from `worldSettlementRequiredBlocks`. Enable it to use the World player target for beds too. A minimum of nine players requires nine beds, and twelve online nonspectators raise the target to twelve. Other required blocks still apply.
+
+With the respawn point requirement enabled, `countWaystones=true` allows one complete placed Waystone inside the proposed boundary to satisfy the entire bed requirement. The planner and naming screen then show the Waystone icon and **Waystones in zone current/1**. If Waystones is absent or `countWaystones=false`, complete beds satisfy the requirement.
 
 Blocks must already be placed within the proposed area, in its dimension; inventory items do not count and nothing is consumed. Both matching halves of a bed must be inside and loaded, and together count as one bed. Requirements apply before naming and again at final placement, including operator-created regular settlements and saved proposal finalization. Removing a required block during naming prevents placement. Existing established settlements are not removed when their required blocks are later broken.
 
-Checks use loaded chunks only. Keep required blocks near the proposed flag or load the part of the area containing them. Larger custom checks display a checking message and continue over bounded server ticks; founding rechecks player, flag, area and configuration eligibility before resuming. A changed proposal cancels the pending request. Empty arrays disable that kind of block requirement. Each list supports up to 64 entries and 4096 of each block.
+Checks use loaded chunks only. Keep required blocks near the proposed flag or load the part of the area containing them. Larger custom checks display a checking message and continue over bounded server ticks. Founding rechecks player, flag, area and configuration eligibility before resuming. A changed proposal cancels the pending request. Empty arrays disable the configured block requirements. Each list supports up to 64 entries and 4096 of each block.
 
 
 ## Administration and zones
@@ -91,6 +95,8 @@ All PlayerSettlements configuration lives under `config/playersettlements/`, wit
 Old mixed-config values migrate per property. Values already set in the new optional file take precedence. The old main file is backed up before optional categories are removed, and the retired `playersettlements-features.cfg` is archived inside the same folder. NPC definitions stay under `npcs/`.
 
 `respawnOnlyInSettlements=true` is the default. While World Settlement is enabled, bed respawn points must lie inside its placed boundary; before it is placed no bed point qualifies. With World Settlement disabled, beds must be inside an established regular settlement. Sleeping outside still follows normal night-skipping rules, but cannot store a bed respawn point. Invalid old bed points are cleared before death respawn. The rule leaves RLCraft's random fallback and forced non-bed destinations, including Waystones, in place. Comforts sleeping bags/hammocks retain their existing no-respawn behavior.
+
+Use `playersettlements world_settlement require_respawn_points <true|false>` in the server console, or add a leading slash in operator chat, to change the World founding requirement immediately. Changes through `world_settlement minimum_players` also update the bed target while the respawn point requirement is enabled. The operator settings screen shows **Count Waystones** when **Require World respawn points** is enabled.
 
 Deleting or resizing the World Settlement clears newly ineligible bed spawns for online players immediately. This lets Player Reinforcements choose its normal group and teammate respawn destinations when players are waiting to revive.
 

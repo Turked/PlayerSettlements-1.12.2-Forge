@@ -70,6 +70,16 @@ public final class SettlementService {
     public static boolean allowsFlagPlanning(World world){return SettlementModePolicy.allowsFlagPlanning(SettlementConfig.worldSettlement,SettlementConfig.onlyWorldSettlement,data(world).worldSettlement!=null);}
     public static boolean isWorldAnchor(World world,BlockPos pos){WorldSettlement shared=data(world).worldSettlement;return shared!=null&&shared.dimension==world.provider.getDimension()&&shared.flag.equals(pos)&&world.isBlockLoaded(pos)&&world.getBlockState(pos).getBlock()==RegistryHandler.SETTLEMENT_FLAG;}
     public static List<EntityPlayerMP> onlineParticipants(World world){List<EntityPlayerMP> participants=new ArrayList<>();for(EntityPlayerMP p:world.getMinecraftServer().getPlayerList().getPlayers())if(!p.isSpectator())participants.add(p);return participants;}
+    static int worldRequiredPlayers(int onlinePlayers) {
+        return Math.max(SettlementConfig.worldSettlementMinimumPlayers, onlinePlayers);
+    }
+    static int worldRequiredBeds(int onlinePlayers) {
+        return SettlementConfig.worldSettlementRequireRespawnPoints ? worldRequiredPlayers(onlinePlayers)
+                : SettlementBlockRequirements.requiredBeds(SettlementConfig.worldSettlementRequiredBlocks);
+    }
+    static boolean worldCountsWaystones() {
+        return SettlementConfig.worldSettlementRequireRespawnPoints && SettlementConfig.countWaystones;
+    }
     public static int worldSideLength(){return WorldSettlement.sizeFor(SettlementConfig.radius,SettlementConfig.worldSettlementSize,SettlementConfig.worldSettlementSizeUnit);}
     public static WorldSettlement worldDraft(int dimension,BlockPos flag){return WorldSettlement.forSize(dimension,flag,worldSideLength());}
     private static WorldSettlement blockBounds(EntityPlayerMP player,BlockPos flag,boolean worldFlag,int regularRadius){return worldFlag?worldDraft(player.dimension,flag):WorldSettlement.forSize(player.dimension,flag,regularRadius*2+1);}
@@ -78,9 +88,10 @@ public final class SettlementService {
         WorldSettlement bounds=blockBounds(player,pos,worldFlag,SettlementConfig.radius);String[] requirements=requiredBlocks(worldFlag);
         UUID id = player.getUniqueID();
         String[] scanRequirements = requirements;
-        int bedsRequired = worldFlag ? SettlementBlockRequirements.requiredBeds(requirements) : 0;
+        int bedsRequired = worldFlag ? worldRequiredBeds(onlineParticipants(player.world).size()) : 0;
         if (bedsRequired > 0) {
-            String bedError = SettlementBlockRequirements.worldBedError(player.getServerWorld(), bounds, bedsRequired);
+            String bedError = SettlementBlockRequirements.worldRespawnPointError(
+                    player.getServerWorld(), bounds, bedsRequired, worldCountsWaystones());
             if (bedError != null) {
                 BLOCK_CHECKS.remove(id);
                 throw new IllegalArgumentException(bedError);

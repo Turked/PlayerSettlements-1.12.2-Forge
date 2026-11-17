@@ -51,6 +51,9 @@ public final class ConfigSplitVerification {
             require(SettlementConfig.snapshot().getString("settlementRequiredBlocks").isEmpty()
                     &&"minecraft:bed".equals(SettlementConfig.snapshot().getString("worldSettlementRequiredBlocks")),"Default block requirement arrays synchronize to operator settings");
             require(SettlementConfig.onlyWorldSettlement&&SettlementConfig.respawnOnlyInSettlements,"New World-only and bed restrictions default on");
+            require(!SettlementConfig.worldSettlementRequireRespawnPoints&&SettlementConfig.countWaystones
+                    &&!SettlementConfig.snapshot().getBoolean("worldSettlementRequireRespawnPoints")
+                    &&SettlementConfig.snapshot().getBoolean("countWaystones"),"The dynamic World respawn requirement defaults off with Waystone support available");
             require(!SettlementConfig.showFlagCount&&!SettlementConfig.snapshot().getBoolean("showFlagCount"),"Flag counts default off in settings and the client snapshot");
             require(SettlementConfig.autoRepair&&SettlementConfig.maxNpcs==13&&SettlementConfig.raidWaves==9,"New optional values win over conflicting old values");
             require(!new Configuration(folder.resolve(SettlementConfig.OPTIONAL_FILE).toFile()).hasCategory("defense")
@@ -77,11 +80,14 @@ public final class ConfigSplitVerification {
             require(read(folder.resolve("playersettlements.cfg")).contains("bed halves count as one bed"),"Block requirement comments explain counting a complete bed");
             require(parsedCore.getCategory("settlements").get("worldSettlementRequiredBlocks").isList()
                     &&parsedCore.getCategory("settlements").get("settlementRequiredBlocks").isList(),"Block requirements are real Forge arrays in the saved core file");
-            require(commentedProperties(folder.resolve("playersettlements.cfg"))==26,"All core properties have a short saved comment");
+            require(!parsedCore.getCategory("respawn").get("worldSettlementRequireRespawnPoints").getBoolean()
+                    &&parsedCore.getCategory("respawn").get("countWaystones").getBoolean(),"Both defaults are saved in the respawn config section");
+            require(commentedProperties(folder.resolve("playersettlements.cfg"))==28,"All core properties have a short saved comment");
             require(commentedProperties(folder.resolve(SettlementConfig.OPTIONAL_FILE))==19,"All optional properties have a short saved comment");
 
             NBTTagCompound changes=new NBTTagCompound();
             changes.setBoolean("onlyWorldSettlement",false);changes.setBoolean("respawnOnlyInSettlements",false);
+            changes.setBoolean("worldSettlementRequireRespawnPoints",true);changes.setBoolean("countWaystones",false);
             changes.setBoolean("showFlagCount",true);
             changes.setInteger("worldSettlementMinimumPlayers",12);changes.setInteger("worldSettlementSize",500);
             changes.setString("worldSettlementSizeUnit","BLOCKS");
@@ -92,6 +98,9 @@ public final class ConfigSplitVerification {
             SettlementConfig.apply(changes);
             SettlementConfig.load(root.resolve("playersettlements.cfg").toFile());
             require(!SettlementConfig.onlyWorldSettlement&&!SettlementConfig.respawnOnlyInSettlements&&SettlementConfig.radius==49,"Core GUI values save and reload in the core file");
+            require(SettlementConfig.worldSettlementRequireRespawnPoints&&!SettlementConfig.countWaystones
+                    &&SettlementConfig.snapshot().getBoolean("worldSettlementRequireRespawnPoints")
+                    &&!SettlementConfig.snapshot().getBoolean("countWaystones"),"The dynamic requirement and Waystone option save, reload and synchronize independently");
             require(SettlementConfig.showFlagCount&&SettlementConfig.snapshot().getBoolean("showFlagCount"),"Flag count setting saves, reloads and synchronizes when enabled");
             require(SettlementConfig.worldSettlementMinimumPlayers==12&&SettlementConfig.snapshot().getInteger("worldSettlementMinimumPlayers")==12,"World minimum saves, reloads and synchronizes");
             require(SettlementConfig.worldSettlementSize==500&&"blocks".equals(SettlementConfig.worldSettlementSizeUnit)
@@ -103,7 +112,7 @@ public final class ConfigSplitVerification {
                     &&"example:beacon=3".equals(SettlementConfig.worldSettlementRequiredBlocks[1]),"Repeated World block entries combine counts and preserve modded IDs");
             require("minecraft:bed=2,example:beacon=3".equals(SettlementConfig.snapshot().getString("worldSettlementRequiredBlocks")),"Configured block counts synchronize after save/reload");
             require(!Files.exists(folder.resolve("playersettlements.cfg.before-optional-split.1")),"Repeated startup does not repeat the category migration");
-            require(commentedProperties(folder.resolve("playersettlements.cfg"))==26&&commentedProperties(folder.resolve(SettlementConfig.OPTIONAL_FILE))==19,"Saving settings preserves all comments");
+            require(commentedProperties(folder.resolve("playersettlements.cfg"))==28&&commentedProperties(folder.resolve(SettlementConfig.OPTIONAL_FILE))==19,"Saving settings preserves all comments");
             NBTTagCompound beforeInvalid=SettlementConfig.snapshot();
             for(String invalidRequirement:new String[]{"bed","minecraft:bed=0","minecraft:bed=4097","minecraft:bed=2.5","minecraft:bed,"}) {
                 NBTTagCompound invalid=new NBTTagCompound();invalid.setString("worldSettlementRequiredBlocks",invalidRequirement);
@@ -146,6 +155,7 @@ public final class ConfigSplitVerification {
             Path fresh=Files.createDirectories(root.resolve("fresh"));
             SettlementConfig.load(fresh.resolve("playersettlements.cfg").toFile());
             require(SettlementConfig.worldSettlement&&SettlementConfig.onlyWorldSettlement&&SettlementConfig.respawnOnlyInSettlements,"Fresh installations enable the requested defaults");
+            require(!SettlementConfig.worldSettlementRequireRespawnPoints&&SettlementConfig.countWaystones,"Fresh installations leave the dynamic requirement off and Waystone support on");
             require(SettlementConfig.worldSettlementSize==20&&"settlements".equals(SettlementConfig.worldSettlementSizeUnit)&&SettlementConfig.worldSettlementFlags==1,"Fresh World Settlement uses 20 regular areas and one shared flag");
             require(SettlementConfig.worldSettlementMinimumPlayers==9,"Fresh World Settlements require at least nine online non-spectators");
             require(SettlementConfig.settlementRequiredBlocks.length==0&&SettlementConfig.worldSettlementRequiredBlocks.length==1

@@ -62,13 +62,19 @@ public final class SettlementCommand extends CommandBase {
                 case "minimum_players": {
                     if (args.length != 3) throw new WrongUsageException("/playersettlements world_settlement minimum_players <count>");
                     int minimum = parseInt(args[2], 1, WorldSettlement.MAX_PLAYERS);
-                    WorldServer overworld = server.getWorld(0);
-                    if (overworld == null) throw new CommandException("The overworld is unavailable.");
                     NBTTagCompound settings = new NBTTagCompound();
                     settings.setInteger("worldSettlementMinimumPlayers", minimum);
-                    SettlementConfig.apply(settings);
-                    SettlementService.syncAll(overworld);
+                    applyWorldSettings(server, settings);
                     sender.sendMessage(new TextComponentString("World Settlement minimum players set to " + minimum + "."));
+                    return;
+                }
+                case "require_respawn_points": {
+                    if (args.length != 3) throw new WrongUsageException("/playersettlements world_settlement require_respawn_points <true|false>");
+                    boolean required = parseBoolean(args[2]);
+                    NBTTagCompound settings = new NBTTagCompound();
+                    settings.setBoolean("worldSettlementRequireRespawnPoints", required);
+                    applyWorldSettings(server, settings);
+                    sender.sendMessage(new TextComponentString("World Settlement respawn point requirement set to " + required + "."));
                     return;
                 }
                 case "delete": {
@@ -82,7 +88,7 @@ public final class SettlementCommand extends CommandBase {
                 default: {
                     int sizeIndex = "size".equals(subcommand) ? 2 : 1;
                     if (args.length != sizeIndex + 2)
-                        throw new WrongUsageException("/playersettlements world_settlement <size|minimum_players|delete> ...");
+                        throw new WrongUsageException("/playersettlements world_settlement <size|minimum_players|require_respawn_points|delete> ...");
                     String unit = WorldSettlement.normalizeSizeUnit(args[sizeIndex + 1]);
                     int requested = parseInt(args[sizeIndex], 1, WorldSettlement.maxSizeForUnit(unit));
                     int side = WorldSettlementSizeService.change(server, requested, unit);
@@ -94,6 +100,12 @@ public final class SettlementCommand extends CommandBase {
             throw new CommandException(ex.getMessage());
         }
     }
+    private static void applyWorldSettings(MinecraftServer server, NBTTagCompound settings) throws CommandException {
+        WorldServer overworld = server.getWorld(0);
+        if (overworld == null) throw new CommandException("The overworld is unavailable.");
+        SettlementConfig.apply(settings);
+        SettlementService.syncAll(overworld);
+    }
     private static void requireOp(EntityPlayerMP p)throws CommandException{if(!SettlementService.isOperator(p))throw new CommandException("Operator permission level 2 required.");}
     private static NBTTagCompound parseNbt(String text)throws CommandException{try{return JsonToNBT.getTagFromJson(text);}catch(NBTException ex){throw new CommandException("Invalid NBT: "+ex.getMessage());}}
     private static String join(String[] a,int start){return String.join(" ",Arrays.copyOfRange(a,start,a.length));}
@@ -103,6 +115,7 @@ public final class SettlementCommand extends CommandBase {
         String[] help = {
                 "/playersettlements world_settlement size <integer> <settlements|blocks|chunks> (OP)",
                 "/playersettlements world_settlement minimum_players <count> (OP)",
+                "/playersettlements world_settlement require_respawn_points <true|false> (OP)",
                 "/playersettlements world_settlement delete (OP, returns the shared flag)",
                 "/playersettlements create_settlement [name] | propose_settlement [name] (OP; creates for the server, use the raised hand to join)",
                 "/playersettlements list | propose <name> | support <name/UUID> | cancel",
@@ -122,7 +135,9 @@ public final class SettlementCommand extends CommandBase {
     @Override public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] args, BlockPos target) {
         if (args.length == 1) return getListOfStringsMatchingLastWord(args,"help","list","world_settlement","create_settlement","propose_settlement","propose","support","cancel","join","accept","deny","accepting","leave","disband","zone","config","room","blueprint","raid","war");
         if (args.length >= 2 && "world_settlement".equals(args[0]) && sender.canUseCommand(2, getName())) {
-            if (args.length == 2) return getListOfStringsMatchingLastWord(args, "size", "minimum_players", "delete");
+            if (args.length == 2) return getListOfStringsMatchingLastWord(args, "size", "minimum_players", "require_respawn_points", "delete");
+            if (args.length == 3 && "require_respawn_points".equals(args[1]))
+                return getListOfStringsMatchingLastWord(args, "true", "false");
             if (args.length == 4 && "size".equals(args[1]) || args.length == 3 && args[1].matches("[0-9]+"))
                 return getListOfStringsMatchingLastWord(args, "settlements", "blocks", "chunks");
         }
