@@ -38,6 +38,7 @@ public final class WorldSettlementSizeService {
         if (current != null) {
             current.setSizeBlocks(side);
             data.markDirty();
+            WorldSettlementSpawnService.update(overworld);
             BedRespawnEvents.refreshOnlineBedSpawns(server);
         }
         SettlementService.syncAll(overworld);

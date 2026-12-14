@@ -106,8 +106,7 @@ public final class BedRespawnEvents {
             if (player.isSpawnForced(dimension) && (world == null || !isBed(world, bed, player))) continue;
             player.setSpawnChunk(null, false, dimension);
         }
-        // RLCraft 2.9.3 uses spawnRadius=20000 (GlobalGameRules). Leaving a null
-        // bed lets its existing random fallback run; never teleport to world spawn.
+        // Leaving a null bed lets Minecraft use the current world spawn and spawn radius.
         // BedBreakBegone changes only safe-position lookup, after this storage check.
     }
 

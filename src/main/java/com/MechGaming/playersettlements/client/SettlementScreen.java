@@ -22,13 +22,13 @@ import java.util.Map;
 public final class SettlementScreen extends GuiScreen {
     private enum Page { HOME, WORLD, WORLD_DISBAND_CONFIRM, SETTLEMENTS, INBOX, PROPOSE, CONFIRM, LEAVE, CONFIG, ZONES, ZONE, BLUEPRINT, WAR, WAR_OFFER, ROOM }
     private static final String[] CONFIG_KEYS = { "worldSettlement", "onlyWorldSettlement", "showFlagCount", "respawnOnlyInSettlements",
-            "worldSettlementRequireRespawnPoints", "countWaystones", "worldSettlementSize", "worldSettlementSizeUnit", "worldSettlementMinimumPlayers", "worldSettlementFlags", "worldSettlementRequiredBlocks", "settlementRequiredBlocks", "radius", "requiredFlags", "requiredPlayers", "maxPlayers", "defaultAllowed", "protectClaims",
+            "makeWorldSettlementWorldSpawn", "worldSettlementRequireRespawnPoints", "countWaystones", "worldSettlementSize", "worldSettlementSizeUnit", "worldSettlementMinimumPlayers", "worldSettlementFlags", "worldSettlementRequiredBlocks", "settlementRequiredBlocks", "radius", "requiredFlags", "requiredPlayers", "maxPlayers", "defaultAllowed", "protectClaims",
             "preventBuildOutsideZones", "decayOutsideZones", "advancedZoneSettings", "mobsAttackSettlement", "requireMobZone",
             "raidsWithoutRuin", "warsWithoutRuin", "spawnMinDistance", "spawnMaxDistance", "mobDestruction", "mobPlacement", "autoRepair",
             "enableNpcs", "maxNpcs", "maxBlueprintVolume", "raidWaves", "raidMobsPerWave", "raidRewardEmeralds",
             "firstSettlementDistance", "decaySeconds", "blacklist", "warGhostProtection" };
     private static final String[] CONFIG_LABELS = { "World Settlement", "Only World Settlement", "Show flag counts", "Bed respawns only inside settlements",
-            "Require World respawn points", "Count Waystones", "World size", "World size unit (settlements/blocks/chunks)", "Minimum online World players", "Shared World flags", "World required blocks (IDs/counts)", "Settlement required blocks (IDs/counts)", "Settlement radius", "Flags required", "Settlemates required", "Maximum Settlemates", "Unzoned land allowed",
+            "Make world settlement world spawn", "Require World respawn points", "Count Waystones", "World size", "World size unit (settlements/blocks/chunks)", "Minimum online World players", "Shared World flags", "World required blocks (IDs/counts)", "Settlement required blocks (IDs/counts)", "Settlement radius", "Flags required", "Settlemates required", "Maximum Settlemates", "Unzoned land allowed",
             "Protect member claims", "Prevent building in restricted land", "Decay in restricted land", "Advanced per-zone settings",
             "Mobs attack settlements", "Require a mob spawning zone", "Raids without ruin", "Wars without ruin", "Minimum mob spawn distance",
             "Maximum mob spawn distance", "Raid mobs may destroy blocks", "Raid mobs may place blocks", "Repair using inventory materials",
@@ -65,7 +65,8 @@ public final class SettlementScreen extends GuiScreen {
             for (String key : CONFIG_KEYS) {
                 if (isText(key)) values.put(key, config.getString(key));
                 else if (isNumber(key)) values.put(key, Integer.toString(config.getInteger(key)));
-                else toggles.put(key, ("countWaystones".equals(key) && !config.hasKey(key)) || config.getBoolean(key));
+                else toggles.put(key, config.hasKey(key) ? config.getBoolean(key)
+                        : "countWaystones".equals(key) || "makeWorldSettlementWorldSpawn".equals(key));
             }
         } else if (page == Page.ZONE) {
             for (String key : new String[] { "allowed", "preventBuild", "decay" }) toggles.put(key, this.selected.getBoolean(key));

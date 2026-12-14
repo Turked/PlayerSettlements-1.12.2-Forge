@@ -13,7 +13,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk8'
 .\gradlew.bat genIntellijRuns
 ```
 
-The build creates `build/libs/PlayerSettlements-1.0.2.jar`, regenerates resources, and runs the automated verification tasks. `runData` is an alias for `generateResources` and runs DataGen by itself. After `genIntellijRuns` completes, use the generated `runClient` configuration in IntelliJ.
+The build creates `build/libs/PlayerSettlements-1.0.3.jar`, regenerates resources, and runs the automated verification tasks. `runData` is an alias for `generateResources` and runs DataGen by itself. After `genIntellijRuns` completes, use the generated `runClient` configuration in IntelliJ.
 
 Minecraft 1.12.2 predates the modern Forge DataGenerator API and native item/block tags. `src/datagen/java/com/MechGaming/playersettlements/datagen/PlayerSettlementsDataGenerator.java` is the Java 8 DataGen entry point. It generates metadata, the flag recipe, item/model references, blockstates, `en_us.lang`, and a default NPC definition into `src/generated/resources`. Do not edit generated files. Edit the generator or provide an intentional override under `src/main/resources` instead. No unused tag files are generated.
 
@@ -94,7 +94,9 @@ All PlayerSettlements configuration lives under `config/playersettlements/`, wit
 
 Old mixed-config values migrate per property. Values already set in the new optional file take precedence. The old main file is backed up before optional categories are removed, and the retired `playersettlements-features.cfg` is archived inside the same folder. NPC definitions stay under `npcs/`.
 
-`respawnOnlyInSettlements=true` is the default. While World Settlement is enabled, bed respawn points must lie inside its placed boundary; before it is placed no bed point qualifies. With World Settlement disabled, beds must be inside an established regular settlement. Sleeping outside still follows normal night-skipping rules, but cannot store a bed respawn point. Invalid old bed points are cleared before death respawn. The rule leaves RLCraft's random fallback and forced non-bed destinations, including Waystones, in place. Comforts sleeping bags/hammocks retain their existing no-respawn behavior.
+`respawnOnlyInSettlements=true` is the default. While World Settlement is enabled, bed respawn points must lie inside its placed boundary; before it is placed no bed point qualifies. With World Settlement disabled, beds must be inside an established regular settlement. Sleeping outside still follows normal night-skipping rules, but cannot store a bed respawn point. Invalid old bed points are cleared before death respawn. Comforts sleeping bags/hammocks retain their existing no-respawn behavior.
+
+**Make world settlement world spawn** (`makeWorldSettlementWorldSpawn` under `respawn`) defaults to `true`. An Overworld World Settlement moves world spawn to its flag and limits the starting area for new players and the fallback area for players without a valid personal spawn. Resizing updates that area. Valid personal spawn points, including beds and Waystones, still take precedence. Disbanding the settlement or turning the option off restores the world's previous spawn and radius.
 
 Use `playersettlements world_settlement require_respawn_points <true|false>` in the server console, or add a leading slash in operator chat, to change the World founding requirement immediately. Changes through `world_settlement minimum_players` also update the bed target while the respawn point requirement is enabled. The operator settings screen shows **Count Waystones** when **Require World respawn points** is enabled.
 

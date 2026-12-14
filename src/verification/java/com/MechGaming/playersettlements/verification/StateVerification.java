@@ -7,6 +7,7 @@ import com.MechGaming.playersettlements.data.Zone;
 import com.MechGaming.playersettlements.data.WorldSettlement;
 import com.MechGaming.playersettlements.config.SettlementConfig;
 import com.MechGaming.playersettlements.common.PreparedProposal;
+import com.MechGaming.playersettlements.common.WorldSettlementSpawnVerification;
 import com.MechGaming.playersettlements.network.ClientAction;
 import com.MechGaming.playersettlements.features.FeatureWorldData;
 import io.netty.buffer.ByteBuf;
@@ -207,6 +208,7 @@ public final class StateVerification {
         PolicyVerification.run();
         OnlyWorldVerification.run();
         WorldSizeVerification.run();
+        WorldSettlementSpawnVerification.run();
         PreparedProposal fixedSize = new PreparedProposal(BlockPos.ORIGIN, 0, true, 0, 500);
         check(fixedSize.matchesSize(500) && !fixedSize.matchesSize(501), "Resizing while naming invalidates the frozen settlement area");
         BedRespawnVerification.run();

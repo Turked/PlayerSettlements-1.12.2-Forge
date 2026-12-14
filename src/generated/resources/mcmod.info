@@ -3,7 +3,7 @@
     "modid": "playersettlements",
     "name": "PlayerSettlements",
     "description": "Player-founded settlements, configurable claims and zones, NPC housing, raids, blueprints and consensual wars.",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "mcversion": "1.12.2",
     "authorList": [
       "MechGaming"

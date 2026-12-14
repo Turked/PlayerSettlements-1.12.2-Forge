@@ -68,7 +68,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk8'
 .\gradlew.bat genIntellijRuns
 ```
 
-The installable jar is `build/libs/PlayerSettlements-1.0.2.jar`. Install the same jar on the server and clients.
+The installable jar is `build/libs/PlayerSettlements-1.0.3.jar`. Install the same jar on the server and clients.
 
 `push-to-modpack` builds and copies that jar into an existing custom profile's `mods/` folder. Run `.\gradlew.bat push-to-modpack '-PmodpackDir=C:/Games/Minecraft/MyCustomModpack'` with the target game closed. The task preserves other files and rejects a differently named older PlayerSettlements jar to avoid duplicate versions.
 

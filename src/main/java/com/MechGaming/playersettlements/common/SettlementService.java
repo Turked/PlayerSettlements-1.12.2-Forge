@@ -213,7 +213,11 @@ public final class SettlementService {
                     boolean world=isWorldPending(player.world);int radius=placementRadius(player);List<EntityPlayerMP> ready=world?Collections.emptyList():PlanningPreviewService.readySupporters(player,pos,radius);
                     require(placeFlag(player,pos,null,world),"The settlement flag could not be placed here.");
                     if(!world)consumeFlags(player,SettlementConfig.requiredFlags);
-                    if(world){WorldSettlement boundary=worldDraft(player.dimension,pos);boundary.players=onlineParticipants(player.world).size();boundary.created=now;boundary.name=name(text);if(boundary.name.isEmpty())boundary.name="World Settlement";d.worldSettlement=boundary;tell(player,onlyWorldMode()?"World Settlement established.":"World Settlement established. PlayerSettlements can now be founded within its boundary.");}
+                    if(world){
+                        WorldSettlement boundary=worldDraft(player.dimension,pos);boundary.players=onlineParticipants(player.world).size();boundary.created=now;boundary.name=name(text);if(boundary.name.isEmpty())boundary.name="World Settlement";d.worldSettlement=boundary;
+                        WorldSettlementSpawnService.update(player.getServer().getWorld(0));
+                        tell(player,onlyWorldMode()?"World Settlement established.":"World Settlement established. PlayerSettlements can now be founded within its boundary.");
+                    }
                     else{Settlement settlement=new Settlement();settlement.owner=player.getUniqueID();settlement.flag=pos.toImmutable();settlement.dimension=player.dimension;settlement.radius=radius;settlement.name=name(text);if(settlement.name.isEmpty())settlement.name=player.getName()+"'s Settlement";settlement.created=now;for(EntityPlayerMP member:ready){if(settlement.members.size()>=SettlementConfig.maxPlayers)break;settlement.members.add(member.getUniqueID());settlement.memberNames.put(member.getUniqueID(),member.getName());for(Settlement other:d.settlements)other.requests.remove(member.getUniqueID());tell(member,"Settlement established: "+settlement.name+".");}d.settlements.add(settlement);}
                     d.proposals.removeIf(p->!p.serverOwned&&p.owner.equals(player.getUniqueID()));PREPARED.remove(player.getUniqueID());PlanningPreviewService.releaseDraft(player);changed=true;break;
                 }
@@ -248,7 +252,12 @@ public final class SettlementService {
                 case "zone_settings":case "zone_delete": {
                     require(isOperator(player),"Only operators can edit zones.");Zone z=null;for(Zone q:d.zones)if(q.id.equals(selected))z=q;require(z!=null,"Zone not found.");if("zone_delete".equals(action))d.zones.remove(z);else {String[] newBlacklist=payload.hasKey("blacklist",8)?SettlementConfig.parseBlacklist(payload.getString("blacklist")):null;if(payload.hasKey("allowed",1))z.allowed=payload.getBoolean("allowed");if(payload.hasKey("preventBuild",1))z.preventBuild=payload.getBoolean("preventBuild");if(payload.hasKey("decay",1))z.decay=payload.getBoolean("decay");if(payload.hasKey("name",8))z.name=name(payload.getString("name"));if(newBlacklist!=null){z.blacklist.clear();z.blacklist.addAll(Arrays.asList(newBlacklist));}}changed=true;break;
                 }
-                case "config": require(isOperator(player),"Only operators can change server configuration.");SettlementConfig.apply(payload);tell(player,"Configuration saved and applied. Existing claim sizes stay unchanged.");changed=true;break;
+                case "config":
+                    require(isOperator(player),"Only operators can change server configuration.");
+                    SettlementConfig.apply(payload);
+                    WorldSettlementSpawnService.update(player.getServer().getWorld(0));
+                    tell(player,"Configuration saved and applied. Existing claim sizes stay unchanged.");
+                    changed=true;break;
                 default: if(!FeatureService.handle(player,action,pos,value,text,payload))tell(player,"Unknown action. Use /playersettlements help.");break;
             }
         }catch(IllegalArgumentException ex){String message=ex.getMessage()==null?"Action rejected.":ex.getMessage();if("prepare_proposal".equals(action)||"propose".equals(action))rejectFounding(player,message);else tell(player,message);}

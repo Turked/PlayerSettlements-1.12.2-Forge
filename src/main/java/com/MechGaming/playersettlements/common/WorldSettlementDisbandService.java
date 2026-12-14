@@ -77,6 +77,7 @@ public final class WorldSettlementDisbandService {
             if (!updated) throw new IllegalArgumentException("The World Settlement flag could not be updated. Try again.");
         }
         data.clearWorldSettlement();
+        WorldSettlementSpawnService.update(overworld);
         BedRespawnEvents.refreshOnlineBedSpawns(server);
         SettlementService.syncAll(overworld);
         return "World Settlement " + current.name + " disbanded. One flag returned to the shared World Settlement allowance.";

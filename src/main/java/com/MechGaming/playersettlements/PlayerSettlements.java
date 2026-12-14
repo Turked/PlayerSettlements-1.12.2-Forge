@@ -7,6 +7,7 @@ import com.MechGaming.playersettlements.common.BedRespawnEvents;
 import com.MechGaming.playersettlements.common.CoreEvents;
 import com.MechGaming.playersettlements.common.PlannerTracker;
 import com.MechGaming.playersettlements.common.SettlementService;
+import com.MechGaming.playersettlements.common.WorldSettlementSpawnService;
 import com.MechGaming.playersettlements.config.SettlementConfig;
 import com.MechGaming.playersettlements.features.FeatureEvents;
 import com.MechGaming.playersettlements.features.FeatureService;
@@ -38,7 +39,7 @@ import org.apache.logging.log4j.Logger;
 public class PlayerSettlements {
     public static final String MODID = "playersettlements";
     public static final String NAME = "PlayerSettlements";
-    public static final String VERSION = "1.0.2";
+    public static final String VERSION = "1.0.3";
     public static final String AUTHOR = "MechGaming";
     public static Logger LOGGER = LogManager.getLogger(NAME);
     public static final SimpleNetworkWrapper NETWORK = NetworkRegistry.INSTANCE.newSimpleChannel(MODID);
@@ -62,6 +63,7 @@ public class PlayerSettlements {
         MinecraftForge.EVENT_BUS.register(RegistryHandler.class);
         MinecraftForge.EVENT_BUS.register(new CoreEvents());
         MinecraftForge.EVENT_BUS.register(new BedRespawnEvents());
+        MinecraftForge.EVENT_BUS.register(new WorldSettlementSpawnService());
         MinecraftForge.EVENT_BUS.register(new PlannerTracker());
         MinecraftForge.EVENT_BUS.register(new FeatureEvents());
         PROXY.preInit();
