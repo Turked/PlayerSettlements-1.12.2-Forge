@@ -63,6 +63,8 @@ public final class SettlementScreen extends GuiScreen {
         if (page == Page.CONFIG) {
             NBTTagCompound config = state.config();
             for (String key : CONFIG_KEYS) {
+                if (state.snapshot().getBoolean("onlyWorldSettlement")
+                        && com.MechGaming.playersettlements.config.SettlementConfig.regularOnlySetting(key)) continue;
                 if (isText(key)) values.put(key, config.getString(key));
                 else if (isNumber(key)) values.put(key, Integer.toString(config.getInteger(key)));
                 else toggles.put(key, config.hasKey(key) ? config.getBoolean(key)
@@ -313,6 +315,7 @@ public final class SettlementScreen extends GuiScreen {
         int visible = 0;
         for (int i = 0; i < CONFIG_KEYS.length; i++) {
             String key = CONFIG_KEYS[i];
+            if (!values.containsKey(key) && !toggles.containsKey(key)) continue;
             if (!showWaystones && "countWaystones".equals(key)) continue;
             int row = visible++ - index;
             if (row < 0 || row >= rows) continue;

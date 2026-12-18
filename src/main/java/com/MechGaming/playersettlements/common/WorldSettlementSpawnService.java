@@ -18,7 +18,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 public final class WorldSettlementSpawnService {
     private static final String SPAWN_RADIUS = "spawnRadius";
 
-    static void update(WorldServer overworld) {
+    public static void update(WorldServer overworld) {
         if (update(overworld.getWorldInfo(), SettlementData.get(overworld))) {
             overworld.getMinecraftServer().getPlayerList().sendPacketToAllPlayersInDimension(
                     new SPacketSpawnPosition(overworld.getSpawnPoint()), 0);

@@ -2,8 +2,8 @@
   "credit": "Made with Blockbench",
   "textures": {
     "1": "minecraft:blocks/log_oak",
-    "2": "playersettlements:blocks/flag_fabric",
-    "particle": "playersettlements:blocks/flag_fabric"
+    "2": "minecraft:blocks/wool_colored_red",
+    "particle": "playersettlements:blocks/settlement_palette"
   },
   "elements": [
     {

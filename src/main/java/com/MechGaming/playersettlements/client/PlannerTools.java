@@ -3,7 +3,6 @@ package com.MechGaming.playersettlements.client;
 import com.MechGaming.playersettlements.registry.RegistryHandler;
 import net.minecraft.item.ItemStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
@@ -18,8 +17,7 @@ public final class PlannerTools {
         return flagStack(world);
     }
     public static ItemStack flagStack(boolean world) {
-        ItemStack stack = new ItemStack(RegistryHandler.FLAG_ITEM);
-        if (world) { NBTTagCompound tag = new NBTTagCompound(); tag.setBoolean("WorldSettlement", true); stack.setTagCompound(tag); }
-        return stack;
+        return world ? com.MechGaming.playersettlements.item.FlagItem.worldStack(RegistryHandler.FLAG_ITEM)
+                : new ItemStack(RegistryHandler.FLAG_ITEM);
     }
 }

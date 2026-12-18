@@ -1,5 +1,6 @@
 package com.MechGaming.playersettlements.verification;
 
+import com.MechGaming.playersettlements.config.SettlementConfig;
 import com.MechGaming.playersettlements.common.SettlementBlockRequirements;
 import com.MechGaming.playersettlements.data.WorldSettlement;
 import net.minecraft.block.BlockBed;
@@ -47,6 +48,8 @@ public final class BlockRequirementVerification {
 
         Bootstrap.register();
         FakeWorld world=FakeWorld.create();
+        verifyPvp(world);
+        verifyFlagRecipe(world);
         try {
             Chunk chunk=world.addChunk(0,0);
             WorldSettlement area=WorldSettlement.forSize(0,new BlockPos(8,64,8),33);
@@ -85,6 +88,64 @@ public final class BlockRequirementVerification {
             check(SettlementBlockRequirements.check(world,otherDimension,new String[]{"minecraft:bed"}).status==SettlementBlockRequirements.Status.MISSING,"Requirements cannot borrow blocks from another dimension");
         } finally {SettlementBlockRequirements.clearAll();}
         System.out.println("Passed "+checks+" block requirement parser, bed and loaded-section checks.");
+    }
+
+    private static void verifyFlagRecipe(FakeWorld world) throws Exception {
+        java.nio.file.Path file = java.nio.file.Paths.get(
+                "src/generated/resources/assets/playersettlements/recipes/settlement_flag.json");
+        com.google.gson.JsonObject json;
+        try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(file)) {
+            json = new com.google.gson.JsonParser().parse(reader).getAsJsonObject();
+        }
+        // This fixture bootstraps vanilla before the mod-item registry smoke test.
+        json.getAsJsonObject("result").addProperty("item", "minecraft:stick");
+        net.minecraft.item.crafting.IRecipe recipe =
+                new com.MechGaming.playersettlements.recipe.SettlementFlagRecipeFactory().parse(null, json);
+        net.minecraft.inventory.InventoryCrafting grid = new net.minecraft.inventory.InventoryCrafting(
+                new net.minecraft.inventory.Container() {
+                    @Override public boolean canInteractWith(net.minecraft.entity.player.EntityPlayer player) { return true; }
+                }, 3, 3);
+        for (int slot : new int[] {0, 1, 3, 4})
+            grid.setInventorySlotContents(slot, new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.WOOL));
+        for (int slot : new int[] {5, 8})
+            grid.setInventorySlotContents(slot, new net.minecraft.item.ItemStack(net.minecraft.init.Items.STICK));
+        boolean worldMode = SettlementConfig.worldSettlement;
+        boolean only = SettlementConfig.onlyWorldSettlement;
+        try {
+            SettlementConfig.worldSettlement = true;
+            SettlementConfig.onlyWorldSettlement = false;
+            check(recipe.matches(grid, world), "The red flag recipe works when ordinary settlements are enabled");
+            SettlementConfig.onlyWorldSettlement = true;
+            check(!recipe.matches(grid, world), "The red flag recipe is blocked in World Settlement-only mode");
+        } finally {
+            SettlementConfig.worldSettlement = worldMode;
+            SettlementConfig.onlyWorldSettlement = only;
+        }
+    }
+
+    private static void verifyPvp(FakeWorld world) throws Exception {
+        Field field = Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        Unsafe allocator = (Unsafe) field.get(null);
+        net.minecraft.entity.player.EntityPlayerMP attacker = (net.minecraft.entity.player.EntityPlayerMP)
+                allocator.allocateInstance(net.minecraft.entity.player.EntityPlayerMP.class);
+        net.minecraft.entity.player.EntityPlayerMP target = (net.minecraft.entity.player.EntityPlayerMP)
+                allocator.allocateInstance(net.minecraft.entity.player.EntityPlayerMP.class);
+        attacker.world = world;
+        target.world = world;
+        boolean fire = SettlementConfig.worldSettlementPreventFire;
+        boolean mobs = SettlementConfig.worldSettlementPreventMobGriefing;
+        try {
+            SettlementConfig.worldSettlementPreventFire = true;
+            SettlementConfig.worldSettlementPreventMobGriefing = true;
+            net.minecraftforge.event.entity.player.AttackEntityEvent event =
+                    new net.minecraftforge.event.entity.player.AttackEntityEvent(attacker, target);
+            new com.MechGaming.playersettlements.common.CoreEvents().attack(event);
+            check(!event.isCanceled(), "PvE switches leave player attacks alone");
+        } finally {
+            SettlementConfig.worldSettlementPreventFire = fire;
+            SettlementConfig.worldSettlementPreventMobGriefing = mobs;
+        }
     }
 
     private static void verifyWaystone(FakeWorld world, WorldSettlement area) {

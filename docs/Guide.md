@@ -13,7 +13,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk8'
 .\gradlew.bat genIntellijRuns
 ```
 
-The build creates `build/libs/PlayerSettlements-1.0.3.jar`, regenerates resources, and runs the automated verification tasks. `runData` is an alias for `generateResources` and runs DataGen by itself. After `genIntellijRuns` completes, use the generated `runClient` configuration in IntelliJ.
+The build creates `build/libs/PlayerSettlements-1.0.4.jar`, regenerates resources, and runs the automated verification tasks. `runData` is an alias for `generateResources` and runs DataGen by itself. After `genIntellijRuns` completes, use the generated `runClient` configuration in IntelliJ.
 
 Minecraft 1.12.2 predates the modern Forge DataGenerator API and native item/block tags. `src/datagen/java/com/MechGaming/playersettlements/datagen/PlayerSettlementsDataGenerator.java` is the Java 8 DataGen entry point. It generates metadata, the flag recipe, item/model references, blockstates, `en_us.lang`, and a default NPC definition into `src/generated/resources`. Do not edit generated files. Edit the generator or provide an intentional override under `src/main/resources` instead. No unused tag files are generated.
 

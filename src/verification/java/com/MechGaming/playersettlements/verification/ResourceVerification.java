@@ -41,13 +41,29 @@ public final class ResourceVerification {
                 } else if (path.getParent().getFileName().toString().equals("item")) {
                     require(!model.has("elements"), "Item models inherit their artwork");
                     String parent = model.get("parent").getAsString();
-                    require(parent.startsWith("minecraft:") || parent.equals("playersettlements:block/settlement_flag") || parent.equals("playersettlements:block/world_settlement_flag"), "Item parent resolves to supplied or vanilla artwork");
+                    require(parent.startsWith("minecraft:") || parent.equals("playersettlements:block/settlement_flag") || parent.equals("playersettlements:block/world_settlement_flag") || parent.equals("playersettlements:block/outpost_flag"), "Item parent resolves to supplied or vanilla artwork");
                 }
             }
-            if (path.toString().contains("recipes")) {
+            if (path.toString().contains("recipes") && !name.equals("_factories.json")) {
                 JsonObject recipe = json.getAsJsonObject();
-                require(recipe.get("type").getAsString().equals("minecraft:crafting_shaped"), "Legacy recipe format");
-                require(recipe.getAsJsonObject("result").get("item").getAsString().equals("playersettlements:settlement_flag"), "Recipe registry ID");
+                boolean outpost = name.equals("outpost_flag.json");
+                if (!outpost) require(recipe.getAsJsonObject("result").get("data").getAsInt() == 0,
+                        "Only the regular red flag is craftable");
+                if (outpost) {
+                    com.google.gson.JsonArray ingredients = recipe.getAsJsonArray("ingredients");
+                    int blueWool = 0, sticks = 0;
+                    for (JsonElement entry : ingredients) {
+                        JsonObject ingredient = entry.getAsJsonObject();
+                        String id = ingredient.get("item").getAsString();
+                        if ("minecraft:wool".equals(id) && ingredient.get("data").getAsInt() == 11) blueWool++;
+                        if ("minecraft:stick".equals(id)) sticks++;
+                    }
+                    require(ingredients.size() == 3 && blueWool == 2 && sticks == 1, "Outpost uses two blue wool and one stick");
+                }
+                require(recipe.get("type").getAsString().equals(outpost
+                        ? "minecraft:crafting_shapeless" : "playersettlements:regular_flag"), "Legacy recipe format");
+                require(recipe.getAsJsonObject("result").get("item").getAsString().equals(outpost
+                        ? "playersettlements:outpost_flag" : "playersettlements:settlement_flag"), "Recipe registry ID");
             }
         }
         require(parsed >= 6, "Generated JSON set present");
@@ -68,7 +84,7 @@ public final class ResourceVerification {
         ModelBlock legacyModel = ModelBlock.deserialize(model.toString());
         require(legacyModel.getElements().size() == 2, "Actual Minecraft 1.12 model parser accepts the two supplied elements");
         require(legacyModel.resolveTextureName("1").equals("minecraft:blocks/log_oak"), "Pole uses the vanilla oak side");
-        require(legacyModel.resolveTextureName("2").equals(world ? "minecraft:blocks/wool_colored_green" : "playersettlements:blocks/flag_fabric"), "Cloth uses supplied red fabric or vanilla green wool");
+        require(legacyModel.resolveTextureName("2").equals(world ? "minecraft:blocks/wool_colored_green" : "minecraft:blocks/wool_colored_red"), "Cloth uses vanilla red or green wool");
     }
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
 }

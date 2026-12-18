@@ -131,7 +131,8 @@ public final class BedRespawnEvents {
     }
 
     private static boolean respawnBed(World world, BlockPos bed, EntityPlayer player) {
-        if (!isBed(world, bed, player)) return false;
+        if (!isBed(world, bed, player)
+                || world.getBlockState(bed).getBlock() == com.MechGaming.playersettlements.registry.RegistryHandler.OUTPOST_FLAG) return false;
         ResourceLocation name = world.getBlockState(bed).getBlock().getRegistryName();
         // Comforts sleeping bags and hammocks deliberately never set spawn points.
         return name == null || !"comforts".equals(name.getResourceDomain());

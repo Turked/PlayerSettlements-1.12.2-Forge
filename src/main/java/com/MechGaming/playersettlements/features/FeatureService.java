@@ -1,6 +1,7 @@
 package com.MechGaming.playersettlements.features;
 
 import com.MechGaming.playersettlements.PlayerSettlements;
+import com.MechGaming.playersettlements.common.SettlementService;
 import com.MechGaming.playersettlements.data.Settlement;
 import com.MechGaming.playersettlements.data.SettlementData;
 import com.MechGaming.playersettlements.config.SettlementConfig;
@@ -28,11 +29,17 @@ public final class FeatureService {
     }
 
     /** Item and block registries, including optional pack mods, are complete by post-init. */
-    public static void postInit() { if (definitionConfigDir != null) NpcService.load(definitionConfigDir); }
+    public static void postInit() {
+        if (definitionConfigDir != null && SettlementConfig.miscFeatures && SettlementConfig.enableNpcs) NpcService.load(definitionConfigDir);
+    }
 
     public static boolean handle(EntityPlayerMP player, String action, BlockPos pos, int value, String text, NBTTagCompound payload) {
         syncConfig();
         if (!action.startsWith("feature_")) return false;
+        if (!SettlementConfig.miscFeatures) {
+            SettlementService.tell(player, "Miscellaneous Features are disabled.");
+            return true;
+        }
         if (action.startsWith("feature_room_")) return NpcService.handle(player, action, pos, text, payload);
         if (action.startsWith("feature_blueprint_")) return BlueprintService.handle(player, action, pos, value, payload);
         if (action.startsWith("feature_raid_")) return RaidService.handle(player, action, payload);
@@ -43,8 +50,10 @@ public final class FeatureService {
     public static void tick(MinecraftServer server) {
         if (server.getTickCounter() % 20 != 0) return;
         syncConfig();
-        NpcService.tick(server);
-        RaidService.tick(server);
+        if (SettlementConfig.miscFeatures) {
+            NpcService.tick(server);
+            RaidService.tick(server);
+        }
         WarService.tick(server);
         BlueprintService.tick(server);
         BedRestorationService.tick(server);

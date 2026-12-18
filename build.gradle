@@ -10,7 +10,7 @@ buildscript {
 
 apply plugin: 'net.minecraftforge.gradle'
 
-version = '1.0.3'
+version = '1.0.4'
 group = 'com.MechGaming.playersettlements'
 archivesBaseName = 'PlayerSettlements'
 
@@ -20,6 +20,7 @@ minecraft {
     mappings channel: 'snapshot', version: '20171003-1.12'
 
     runs {
+        all { property 'fml.coreMods.load', 'com.MechGaming.playersettlements.core.FireTickPlugin' }
         client {
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'SCAN,REGISTRIES,REGISTRYDUMP'
@@ -40,6 +41,8 @@ dependencies {
 jar {
     manifest {
         attributes([
+            "FMLCorePlugin": "com.MechGaming.playersettlements.core.FireTickPlugin",
+            "FMLCorePluginContainsFMLMod": "true",
             "Specification-Title": "PlayerSettlements",
             "Specification-Vendor": "MechGaming",
             "Specification-Version": "1",

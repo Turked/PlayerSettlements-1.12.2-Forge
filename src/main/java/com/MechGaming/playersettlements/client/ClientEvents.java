@@ -36,6 +36,18 @@ import org.lwjgl.input.Keyboard;
 
 @SideOnly(Side.CLIENT)
 public final class ClientEvents {
+    @SubscribeEvent
+    public void filterCreativeFlags(net.minecraftforge.client.event.GuiScreenEvent.DrawScreenEvent.Pre event) {
+        if (!state.snapshot().getBoolean("onlyWorldSettlement")
+                || !(event.getGui() instanceof net.minecraft.client.gui.inventory.GuiContainerCreative)) return;
+        net.minecraft.client.gui.inventory.GuiContainerCreative gui =
+                (net.minecraft.client.gui.inventory.GuiContainerCreative) event.getGui();
+        net.minecraft.client.gui.inventory.GuiContainerCreative.ContainerCreative inventory =
+                (net.minecraft.client.gui.inventory.GuiContainerCreative.ContainerCreative) gui.inventorySlots;
+        if (inventory.itemList.removeIf(stack -> stack.getItem() == RegistryHandler.FLAG_ITEM
+                && !com.MechGaming.playersettlements.item.FlagItem.isWorldVariant(stack))) inventory.scrollTo(0);
+    }
+
     public static final KeyBinding PLANNER = new KeyBinding("key.playersettlements.planner", Keyboard.KEY_K, "key.categories.playersettlements");
     public static final KeyBinding BOUNDARIES = new KeyBinding("key.playersettlements.boundaries", Keyboard.KEY_J, "key.categories.playersettlements");
     public static final KeyBinding WORLD_MENU = new KeyBinding("key.playersettlements.world_menu", KeyConflictContext.IN_GAME,
@@ -330,6 +342,13 @@ public final class ClientEvents {
         restoreTooltips();
         if (mc.player == null || mc.gameSettings.hideGUI) return;
         ScaledResolution res = event.getResolution();
+        OutpostHud.draw(mc, res, state.outpostMillis(), state.snapshot().getLong("outpostDuration"));
+        String outpostNotice = state.outpostNotice();
+        if (!outpostNotice.isEmpty()) {
+            mc.fontRenderer.drawStringWithShadow(outpostNotice,
+                    (res.getScaledWidth() - mc.fontRenderer.getStringWidth(outpostNotice)) / 2F,
+                    res.getScaledHeight() - (state.planner ? 82 : 66), 0xFF5555);
+        }
         if (!state.planner) return;
         int x = res.getScaledWidth() / 2;
         int y = res.getScaledHeight() - 30;

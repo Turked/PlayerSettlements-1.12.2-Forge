@@ -56,7 +56,6 @@ public final class ClientProxy extends CommonProxy {
     }
 
     @Override public void acceptPlanningPreviews(NBTTagList previews) { PlanningPreviews.accept(previews); }
-    @Override public boolean worldFlagPresentation() { return ClientState.INSTANCE.worldPending(); }
 
     @Override
     public void openConfig() {
@@ -74,17 +73,32 @@ public final class ClientProxy extends CommonProxy {
         mc.displayGuiScreen(zone.hasNoTags() ? SettlementScreen.zones(null) : SettlementScreen.zone(null, zone));
     }
 
+    @Override public boolean isWorldOnlyForRecipes() {
+        net.minecraft.nbt.NBTTagCompound state = ClientState.INSTANCE.snapshot();
+        return state.hasKey("onlyWorldSettlement") ? state.getBoolean("onlyWorldSettlement")
+                : super.isWorldOnlyForRecipes();
+    }
+
     @Mod.EventBusSubscriber(modid = PlayerSettlements.MODID, value = Side.CLIENT)
     public static final class Models {
         @SubscribeEvent
         public static void registerTextures(TextureStitchEvent.Pre event) {
             if (event.getMap() != Minecraft.getMinecraft().getTextureMapBlocks()) return;
             event.getMap().setTextureEntry(new FlagFabricSprite());
+            event.getMap().setTextureEntry(new com.MechGaming.playersettlements.client.texture.FlagPaletteSprite(
+                    "settlement_palette", 0x963430));
+            event.getMap().setTextureEntry(new com.MechGaming.playersettlements.client.texture.FlagPaletteSprite(
+                    "outpost_palette", 0x25418B));
         }
 
         @SubscribeEvent
         public static void register(ModelRegistryEvent event) {
             registerItem("settlement_flag");
+            ModelLoader.setCustomModelResourceLocation(
+                    com.MechGaming.playersettlements.registry.RegistryHandler.FLAG_ITEM,
+                    com.MechGaming.playersettlements.item.FlagItem.WORLD_METADATA,
+                    new ModelResourceLocation(new ResourceLocation(PlayerSettlements.MODID, "world_settlement_flag"), "inventory"));
+            registerItem("outpost_flag");
             registerItem("dev_tool");
         }
 

@@ -17,12 +17,41 @@ import java.util.*;
 /** Text equivalents remain available on a dedicated server and for pack administration. */
 public final class SettlementCommand extends CommandBase {
     @Override public String getName(){return "playersettlements";}
-    @Override public List<String> getAliases(){return Collections.singletonList("settlement");}
+    @Override public List<String> getAliases(){return Arrays.asList("settlement", "PlayerSettlements");}
     @Override public String getUsage(ICommandSender sender){return "/playersettlements help";}
     @Override public int getRequiredPermissionLevel(){return 0;}
     @Override public void execute(MinecraftServer server,ICommandSender sender,String[] args)throws CommandException{
         if(args.length==0||"help".equals(args[0])){help(sender);return;}
         if("world_settlement".equals(args[0])){worldCommand(server,sender,args);return;}
+        if (args.length >= 2 && "config".equalsIgnoreCase(args[0]) && "update".equalsIgnoreCase(args[1])) {
+            if (args.length != 2) throw new WrongUsageException("/playersettlements config update");
+            if (!sender.canUseCommand(2, getName())) throw new CommandException("Operator permission level 2 required.");
+            WorldServer overworld = server.getWorld(0);
+            if (overworld == null) throw new CommandException("The overworld is unavailable.");
+            try {
+                SettlementConfig.reload();
+                com.MechGaming.playersettlements.features.FeatureService.postInit();
+                com.MechGaming.playersettlements.common.WorldSettlementSpawnService.update(overworld);
+                com.MechGaming.playersettlements.common.BedRespawnEvents.refreshOnlineBedSpawns(server);
+                SettlementService.syncAll(overworld);
+            } catch (IllegalArgumentException | IllegalStateException error) {
+                throw new CommandException("Config reload failed: %s", error.getMessage());
+            }
+            sender.sendMessage(new TextComponentString("Player Settlements configuration reloaded."));
+            return;
+        }
+        if ("outposts".equalsIgnoreCase(args[0])) {
+            if (args.length != 2 || !"refresh".equalsIgnoreCase(args[1]))
+                throw new WrongUsageException("/playersettlements outposts refresh");
+            if (!sender.canUseCommand(2, getName())) throw new CommandException("Operator permission level 2 required.");
+            WorldServer overworld = server.getWorld(0);
+            if (overworld == null) throw new CommandException("The overworld is unavailable.");
+            SettlementData data = SettlementData.get(overworld);
+            data.outposts.values().forEach(OutpostRecord::refreshAllowance);
+            data.markDirty();
+            sender.sendMessage(new TextComponentString("Daily outpost allowances refreshed for all players."));
+            return;
+        }
         EntityPlayerMP p=getCommandSenderAsPlayer(sender);
         String action=args[0],text="";int value=0;BlockPos pos=p.getPosition();NBTTagCompound payload=new NBTTagCompound();
         switch(action){
@@ -59,6 +88,20 @@ public final class SettlementCommand extends CommandBase {
         try {
             if (!sender.canUseCommand(2, getName())) throw new CommandException("Operator permission level 2 required.");
             switch (subcommand) {
+                case "protect_fire":
+                case "protect_mob_griefing": {
+                    if (args.length != 3)
+                        throw new WrongUsageException("/playersettlements world_settlement " + subcommand + " <true|false>");
+                    if (!SettlementConfig.worldSettlement)
+                        throw new CommandException("Enable World Settlement before changing its protections.");
+                    boolean enabled = parseBoolean(args[2]);
+                    NBTTagCompound settings = new NBTTagCompound();
+                    settings.setBoolean("protect_fire".equals(subcommand)
+                            ? "worldSettlementPreventFire" : "worldSettlementPreventMobGriefing", enabled);
+                    applyWorldSettings(server, settings);
+                    sender.sendMessage(new TextComponentString(subcommand + " set to " + enabled + "."));
+                    return;
+                }
                 case "minimum_players": {
                     if (args.length != 3) throw new WrongUsageException("/playersettlements world_settlement minimum_players <count>");
                     int minimum = parseInt(args[2], 1, WorldSettlement.MAX_PLAYERS);
@@ -88,7 +131,7 @@ public final class SettlementCommand extends CommandBase {
                 default: {
                     int sizeIndex = "size".equals(subcommand) ? 2 : 1;
                     if (args.length != sizeIndex + 2)
-                        throw new WrongUsageException("/playersettlements world_settlement <size|minimum_players|require_respawn_points|delete> ...");
+                        throw new WrongUsageException("/playersettlements world_settlement <size|minimum_players|require_respawn_points|protect_fire|protect_mob_griefing|delete> ...");
                     String unit = WorldSettlement.normalizeSizeUnit(args[sizeIndex + 1]);
                     int requested = parseInt(args[sizeIndex], 1, WorldSettlement.maxSizeForUnit(unit));
                     int side = WorldSettlementSizeService.change(server, requested, unit);
@@ -113,9 +156,12 @@ public final class SettlementCommand extends CommandBase {
     private static String applicant(EntityPlayerMP p,String text,NBTTagCompound payload)throws CommandException{Settlement s=SettlementService.targetOwned(p,payload);if(s!=null)for(Map.Entry<UUID,String> entry:s.requests.entrySet())if(entry.getKey().toString().equals(text)||entry.getValue().equalsIgnoreCase(text))return entry.getKey().toString();throw new CommandException("No pending request from that player in the selected settlement.");}
     private static void help(ICommandSender sender) {
         String[] help = {
+                "/playersettlements outposts refresh (OP)",
+                "/playersettlements config update (OP)",
                 "/playersettlements world_settlement size <integer> <settlements|blocks|chunks> (OP)",
                 "/playersettlements world_settlement minimum_players <count> (OP)",
                 "/playersettlements world_settlement require_respawn_points <true|false> (OP)",
+                "/playersettlements world_settlement <protect_fire|protect_mob_griefing> <true|false> (OP)",
                 "/playersettlements world_settlement delete (OP, returns the shared flag)",
                 "/playersettlements create_settlement [name] | propose_settlement [name] (OP; creates for the server, use the raised hand to join)",
                 "/playersettlements list | propose <name> | support <name/UUID> | cancel",
@@ -133,10 +179,15 @@ public final class SettlementCommand extends CommandBase {
     }
 
     @Override public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] args, BlockPos target) {
-        if (args.length == 1) return getListOfStringsMatchingLastWord(args,"help","list","world_settlement","create_settlement","propose_settlement","propose","support","cancel","join","accept","deny","accepting","leave","disband","zone","config","room","blueprint","raid","war");
+        if (args.length == 1) return getListOfStringsMatchingLastWord(args,"help","list","world_settlement","create_settlement","propose_settlement","propose","support","cancel","join","accept","deny","accepting","leave","disband","zone","config","outposts","room","blueprint","raid","war");
+        if (args.length == 2 && sender.canUseCommand(2, getName())) {
+            if ("outposts".equals(args[0])) return getListOfStringsMatchingLastWord(args, "refresh");
+            if ("config".equals(args[0])) return getListOfStringsMatchingLastWord(args, "update");
+        }
         if (args.length >= 2 && "world_settlement".equals(args[0]) && sender.canUseCommand(2, getName())) {
-            if (args.length == 2) return getListOfStringsMatchingLastWord(args, "size", "minimum_players", "require_respawn_points", "delete");
-            if (args.length == 3 && "require_respawn_points".equals(args[1]))
+            if (args.length == 2) return getListOfStringsMatchingLastWord(args, "size", "minimum_players", "require_respawn_points", "protect_fire", "protect_mob_griefing", "delete");
+            if (args.length == 3 && ("require_respawn_points".equals(args[1])
+                    || "protect_fire".equals(args[1]) || "protect_mob_griefing".equals(args[1])))
                 return getListOfStringsMatchingLastWord(args, "true", "false");
             if (args.length == 4 && "size".equals(args[1]) || args.length == 3 && args[1].matches("[0-9]+"))
                 return getListOfStringsMatchingLastWord(args, "settlements", "blocks", "chunks");

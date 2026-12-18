@@ -14,6 +14,7 @@ public final class SettlementData extends WorldSavedData {
     public final List<Proposal> proposals=new ArrayList<>();
     public final List<Zone> zones=new ArrayList<>();
     public WorldSettlement worldSettlement;
+    public final Map<UUID, OutpostRecord> outposts = new HashMap<>();
     /** Original Overworld settings while the World Settlement controls global spawning. */
     public WorldSpawn previousWorldSpawn;
     /** Shared World Settlement flags spent by this server, independent of every player's flags. */
@@ -60,6 +61,12 @@ public final class SettlementData extends WorldSavedData {
             previousWorldSpawn = new WorldSpawn(position, spawn.getString("spawnRadius"));
         }
         worldFlagsUsed=n.hasKey("worldFlagsUsed",3)?Math.max(0,n.getInteger("worldFlagsUsed")):(worldSettlement==null?0:1);
+        outposts.clear();
+        NBTTagList outpostList = n.getTagList("outposts", 10);
+        for (int i = 0; i < outpostList.tagCount(); i++) {
+            NBTTagCompound entry = outpostList.getCompoundTagAt(i);
+            if (entry.hasUniqueId("owner")) outposts.put(entry.getUniqueId("owner"), OutpostRecord.read(entry));
+        }
         NBTTagList a=n.getTagList("settlements",10);for(int i=0;i<a.tagCount()&&i<2048;i++)try{settlements.add(Settlement.read(a.getCompoundTagAt(i)));}catch(IllegalArgumentException ex){warn("settlement",i,ex);}
         a=n.getTagList("proposals",10);for(int i=0;i<a.tagCount()&&i<2048;i++)try{proposals.add(Proposal.read(a.getCompoundTagAt(i)));}catch(IllegalArgumentException ex){warn("proposal",i,ex);}
         a=n.getTagList("zones",10);for(int i=0;i<a.tagCount()&&i<2048;i++)try{zones.add(Zone.read(a.getCompoundTagAt(i)));}catch(IllegalArgumentException ex){warn("zone",i,ex);}
@@ -77,6 +84,13 @@ public final class SettlementData extends WorldSavedData {
             n.setTag("previousWorldSpawn", spawn);
         } else n.removeTag("previousWorldSpawn");
         n.setInteger("worldFlagsUsed",Math.max(0,worldFlagsUsed));
+        NBTTagList outpostList = new NBTTagList();
+        outposts.forEach((owner, record) -> {
+            NBTTagCompound entry = record.write();
+            entry.setUniqueId("owner", owner);
+            outpostList.appendTag(entry);
+        });
+        n.setTag("outposts", outpostList);
         NBTTagList a=new NBTTagList();settlements.forEach(s->a.appendTag(s.write()));n.setTag("settlements",a);
         NBTTagList b=new NBTTagList();proposals.forEach(s->b.appendTag(s.write()));n.setTag("proposals",b);
         NBTTagList c=new NBTTagList();zones.forEach(s->c.appendTag(s.write()));n.setTag("zones",c);NBTTagList e=new NBTTagList();decay.forEach(e::appendTag);n.setTag("decay",e);n.setInteger("version",1);return n;

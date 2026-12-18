@@ -1,5 +1,5 @@
 {
-  "type": "minecraft:crafting_shaped",
+  "type": "playersettlements:regular_flag",
   "group": "playersettlements",
   "pattern": [
     "WW ",
@@ -17,6 +17,7 @@
   },
   "result": {
     "item": "playersettlements:settlement_flag",
+    "data": 0,
     "count": 1
   }
 }

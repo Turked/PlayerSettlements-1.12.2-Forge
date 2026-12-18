@@ -16,6 +16,9 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 public final class ClientState {
     public static final ClientState INSTANCE = new ClientState();
     private NBTTagCompound state = new NBTTagCompound();
+    private long outpostReceivedAt;
+    private String outpostNotice = "";
+    private long outpostNoticeUntil;
     public boolean planner;
     public boolean boundaries;
     public int slot;
@@ -29,7 +32,17 @@ public final class ClientState {
     private ClientState() { }
 
     public void accept(NBTTagCompound value) {
+        if (value.hasKey("outpostNotice", 8)) {
+            net.minecraft.util.text.ITextComponent text = net.minecraft.util.text.ITextComponent.Serializer
+                    .jsonToComponent(value.getString("outpostNotice"));
+            if (text != null) {
+                outpostNotice = text.getUnformattedText();
+                outpostNoticeUntil = System.nanoTime() + 1_000_000_000L;
+            }
+            return;
+        }
         state = value.copy();
+        outpostReceivedAt = System.nanoTime();
         slot = plannerSlot(slot);
         if (state.getBoolean("onlyWorldSettlement") && state.getCompoundTag("worldSettlement").getBoolean("placed")) planner = false;
         Minecraft mc = Minecraft.getMinecraft();
@@ -60,6 +73,12 @@ public final class ClientState {
             NBTTagCompound zone = byId(zones(), state.getString("selectedZone"));
             if (!zone.hasNoTags()) mc.displayGuiScreen(SettlementScreen.zone(null, zone));
         }
+    }
+
+    public String outpostNotice() { return System.nanoTime() < outpostNoticeUntil ? outpostNotice : ""; }
+
+    public long outpostMillis() {
+        return Math.max(0, state.getLong("outpostRemaining") - (System.nanoTime() - outpostReceivedAt) / 1_000_000L);
     }
 
     public NBTTagCompound snapshot() { return state; }

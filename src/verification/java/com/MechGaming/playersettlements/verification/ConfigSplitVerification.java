@@ -23,7 +23,9 @@ public final class ConfigSplitVerification {
         checks=0;
         Path root=Files.createTempDirectory("playersettlements-config-split-");
         Field home=field(FMLInjectionData.class,"minecraftHome");
-        Field core=field(SettlementConfig.class,"config"),optional=field(SettlementConfig.class,"optionalConfig");
+        Field core=field(SettlementConfig.class,"config"),optional=field(SettlementConfig.class,"miscFeaturesConfig");
+        Field world=field(SettlementConfig.class,"worldSettlementConfig"), zones=field(SettlementConfig.class,"zonesConfig");
+        Object savedWorld=world.get(null),savedZones=zones.get(null);
         Object savedHome=home.get(null),savedCore=core.get(null),savedOptional=optional.get(null);
         NBTTagCompound savedValues=SettlementConfig.snapshot();
         try {
@@ -41,7 +43,7 @@ public final class ConfigSplitVerification {
             write(root.resolve("settlements-features.cfg"),oldExtras);
             write(legacyFolder.resolve("Settlements-optional-features.cfg"),"npc {\n B:enableNpcs=true\n I:maxNpcs=12\n}\nraids {\n I:raidWaves=3\n}\n");
             Path folder=Files.createDirectories(root.resolve("playersettlements"));
-            write(folder.resolve(SettlementConfig.OPTIONAL_FILE),"blueprints {\n B:autoRepair=true\n}\n"
+            write(folder.resolve(SettlementConfig.Misc_FEATURES_FILE),"blueprints {\n B:autoRepair=true\n}\n"
                     +"npcs {\n I:maxNpcs=13\n}\ndefense {\n I:raidWaves=9\n}\n");
             SettlementConfig.load(root.resolve("playersettlements.cfg").toFile());
             require(SettlementConfig.radius==47&&SettlementConfig.worldSettlementSize==30,"Core values survive the split");
@@ -58,36 +60,37 @@ public final class ConfigSplitVerification {
                     &&SettlementConfig.snapshot().getBoolean("countWaystones"),"The dynamic World respawn requirement defaults off with Waystone support available");
             require(!SettlementConfig.showFlagCount&&!SettlementConfig.snapshot().getBoolean("showFlagCount"),"Flag counts default off in settings and the client snapshot");
             require(SettlementConfig.autoRepair&&SettlementConfig.maxNpcs==13&&SettlementConfig.raidWaves==9,"New optional values win over conflicting old values");
-            require(!new Configuration(folder.resolve(SettlementConfig.OPTIONAL_FILE).toFile()).hasCategory("defense")
+            require(!new Configuration(folder.resolve(SettlementConfig.Misc_FEATURES_FILE).toFile()).hasCategory("defense")
                     &&SettlementConfig.raidWaves==9&&SettlementConfig.maxNpcs==13,"Explicit new legacy-category aliases take precedence over old canonical categories");
             require(SettlementConfig.maxBlueprintVolume==9500&&SettlementConfig.enableNpcs&&SettlementConfig.mobDestruction&&SettlementConfig.warsWithoutRuin,"Missing optional values migrate individually, with old optional-file values ahead of mixed core settings");
             require(SettlementConfig.allowNpcStructures&&SettlementConfig.raidIntervalMinutes==17,"Old extras migrate into the shared optional configuration");
             require(SettlementConfig.raidEntities.length==2&&"example:raider".equals(SettlementConfig.raidEntities[1]),"Modded raid entity list survives migration");
             require(!Files.exists(legacyFolder.resolve("settlements.cfg"))&&!Files.exists(root.resolve("settlements-features.cfg")),"Former mod configs migrate out of the old folder and root");
             require(!Files.exists(legacyFolder.resolve("Settlements-optional-features.cfg"))
-                    &&read(folder.resolve(SettlementConfig.OPTIONAL_FILE+".legacy")).contains("B:enableNpcs=true"),"Conflicting old optional file is archived under the new identity");
+                    &&read(folder.resolve("PlayerSettlements-Optional-Features.cfg.legacy")).contains("B:enableNpcs=true"),"Conflicting old optional file is archived under the new identity");
             require(!Files.exists(folder.resolve("playersettlements-features.cfg")),"Retired extras config is no longer active");
-            require(read(folder.resolve("playersettlements.cfg.before-optional-split")).equals(oldMain),"Raw mixed-config backup retains superseded values");
+            require(read(folder.resolve("PlayerSettlements.cfg.before-config-split")).equals(oldMain),"Raw mixed-config backup retains superseded values");
             require(read(folder.resolve("playersettlements-features.cfg.legacy")).equals(oldExtras),"Retired extras archive retains its exact contents");
-            Configuration parsedCore=new Configuration(folder.resolve("playersettlements.cfg").toFile());
-            Configuration parsedOptional=new Configuration(folder.resolve(SettlementConfig.OPTIONAL_FILE).toFile());
+            Configuration parsedCore=new Configuration(folder.resolve("PlayerSettlements.cfg").toFile());
+            Configuration parsedWorld = new Configuration(folder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE).toFile());
+            Configuration parsedOptional=new Configuration(folder.resolve(SettlementConfig.Misc_FEATURES_FILE).toFile());
             for(String category:new String[]{"blueprints","npc","npcs","defense","raids","war"})
                 require(!parsedCore.hasCategory(category),"Main config has no optional category "+category);
             require(parsedOptional.hasCategory("blueprints")&&parsedOptional.hasCategory("npc")&&parsedOptional.hasCategory("raids")&&parsedOptional.hasCategory("war"),"All optional systems have their own categories in the optional file");
             // Forge's parser deliberately discards comments on load: verify saved text too.
-            require(read(folder.resolve("playersettlements.cfg")).contains("20 means 20 regular settlement areas"),"World size comment states its actual area unit");
-            require(read(folder.resolve("playersettlements.cfg")).contains("blocks or chunks = square side length"),"World size unit comment explains how blocks and chunks are measured");
-            require(read(folder.resolve("playersettlements.cfg")).contains("Minimum online non-spectators"),"World minimum comment explains which players count");
-            require(read(folder.resolve("playersettlements.cfg")).contains("Outside beds still skip the night"),"Bed setting comment explains sleep remains available");
-            require(read(folder.resolve("playersettlements.cfg")).contains("bed halves count as one bed"),"Block requirement comments explain counting a complete bed");
-            require(parsedCore.getCategory("settlements").get("worldSettlementRequiredBlocks").isList()
-                    &&parsedCore.getCategory("settlements").get("settlementRequiredBlocks").isList(),"Block requirements are real Forge arrays in the saved core file");
-            require(!parsedCore.getCategory("respawn").get("worldSettlementRequireRespawnPoints").getBoolean()
-                    &&parsedCore.getCategory("respawn").get("countWaystones").getBoolean(),"Both defaults are saved in the respawn config section");
-            require(parsedCore.getCategory("respawn").get("makeWorldSettlementWorldSpawn").getBoolean()
-                    &&!SettlementConfig.optionalSnapshot().hasKey("makeWorldSettlementWorldSpawn"),"World Settlement spawn is saved as a core respawn setting");
-            require(commentedProperties(folder.resolve("playersettlements.cfg"))==29,"All core properties have a short saved comment");
-            require(commentedProperties(folder.resolve(SettlementConfig.OPTIONAL_FILE))==19,"All optional properties have a short saved comment");
+            require(read(folder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE)).contains("20 means 20 regular settlement areas"),"World size comment states its actual area unit");
+            require(read(folder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE)).contains("blocks or chunks = square side length"),"World size unit comment explains how blocks and chunks are measured");
+            require(read(folder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE)).contains("Min players to declare a World Settlement"),"World minimum comment explains which players count");
+            require(read(folder.resolve("PlayerSettlements.cfg")).contains("Beds set respawn points only inside settlements"),"Bed setting comment explains sleep remains available");
+            require(read(folder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE)).contains("bed halves count as one bed"),"Block requirement comments explain counting a complete bed");
+            require(parsedWorld.getCategory("requirements").get("worldSettlementRequiredBlocks").isList()
+                    && !parsedCore.hasKey("settlements", "settlementRequiredBlocks"), "Only World mode omits unused regular requirements");
+            require(!parsedWorld.getCategory("requirements").get("worldSettlementRequireRespawnPoints").getBoolean()
+                    &&parsedWorld.getCategory("requirements").get("countWaystones").getBoolean(),"Both defaults are saved in the respawn config section");
+            require(parsedWorld.getCategory("player_spawning").get("makeWorldSettlementWorldSpawn").getBoolean()
+                    &&!SettlementConfig.miscSnapshot().hasKey("makeWorldSettlementWorldSpawn"),"World Settlement spawn is saved as a core respawn setting");
+            require(commentedProperties(folder.resolve("PlayerSettlements.cfg"))==10,"All core properties have a short saved comment");
+            require(commentedProperties(folder.resolve(SettlementConfig.Misc_FEATURES_FILE))==20,"All optional properties have a short saved comment");
 
             NBTTagCompound changes=new NBTTagCompound();
             changes.setBoolean("onlyWorldSettlement",false);changes.setBoolean("respawnOnlyInSettlements",false);
@@ -118,8 +121,8 @@ public final class ConfigSplitVerification {
             require(SettlementConfig.worldSettlementRequiredBlocks.length==2&&"minecraft:bed=2".equals(SettlementConfig.worldSettlementRequiredBlocks[0])
                     &&"example:beacon=3".equals(SettlementConfig.worldSettlementRequiredBlocks[1]),"Repeated World block entries combine counts and preserve modded IDs");
             require("minecraft:bed=2,example:beacon=3".equals(SettlementConfig.snapshot().getString("worldSettlementRequiredBlocks")),"Configured block counts synchronize after save/reload");
-            require(!Files.exists(folder.resolve("playersettlements.cfg.before-optional-split.1")),"Repeated startup does not repeat the category migration");
-            require(commentedProperties(folder.resolve("playersettlements.cfg"))==29&&commentedProperties(folder.resolve(SettlementConfig.OPTIONAL_FILE))==19,"Saving settings preserves all comments");
+            require(!Files.exists(folder.resolve("PlayerSettlements.cfg.before-config-split.1")),"Repeated startup does not repeat the category migration");
+            require(commentedProperties(folder.resolve("PlayerSettlements.cfg"))==16&&commentedProperties(folder.resolve(SettlementConfig.Misc_FEATURES_FILE))==21,"Saving settings preserves all comments");
             NBTTagCompound beforeInvalid=SettlementConfig.snapshot();
             for(String invalidRequirement:new String[]{"bed","minecraft:bed=0","minecraft:bed=4097","minecraft:bed=2.5","minecraft:bed,"}) {
                 NBTTagCompound invalid=new NBTTagCompound();invalid.setString("worldSettlementRequiredBlocks",invalidRequirement);
@@ -143,7 +146,7 @@ public final class ConfigSplitVerification {
             SettlementConfig.apply(limits);
             require(SettlementConfig.worldSettlementMinimumPlayers==1,"World minimum cannot be set below one player");
             require(SettlementConfig.worldSettlementSize==WorldSettlement.maxSizeForUnit("blocks"),"Block size is clamped using its own geometry limit");
-            require(read(folder.resolve("playersettlements.cfg")).contains("range: 1 ~ "+WorldSettlement.maxSizeForUnit("blocks")),"Saved size range follows the selected unit");
+            require(new Configuration(folder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE).toFile()).getCategory("settlements").get("worldSettlementSize").getInt() == WorldSettlement.maxSizeForUnit("blocks"),"Saved size range follows the selected unit");
             limits.setInteger("worldSettlementMinimumPlayers",Integer.MAX_VALUE);
             limits.setString("worldSettlementSizeUnit","chunks");
             SettlementConfig.apply(limits);
@@ -170,12 +173,43 @@ public final class ConfigSplitVerification {
             require(SettlementConfig.settlementRequiredBlocks.length==0&&SettlementConfig.worldSettlementRequiredBlocks.length==1
                     &&"minecraft:bed".equals(SettlementConfig.worldSettlementRequiredBlocks[0]),"Fresh Worlds require exactly one complete bed and regular claims require no blocks");
             require(!SettlementConfig.showFlagCount,"Fresh installations hide flag counts");
+            require(!SettlementConfig.outpostEnabled && !SettlementConfig.worldSettlementPreventFire && !SettlementConfig.preventMobSpawning,
+                    "Optional Outposts and new protections default off");
+            Configuration freshWorld = new Configuration(fresh.resolve("playersettlements")
+                    .resolve(SettlementConfig.WORLD_SETTLEMENT_FILE).toFile());
+            require(freshWorld.hasKey("requirements", "worldSettlementMinimumPlayers")
+                    && freshWorld.hasKey("world limits", "WorldSettlements"),
+                    "World requirements and limits use their new categories");
             require(!Files.exists(fresh.resolve("playersettlements/playersettlements-features.cfg")),"Fresh installations never leave a third active config");
+            Path freshFolder = fresh.resolve("playersettlements");
+            try (Stream<Path> files = Files.list(freshFolder)) {
+                require(files.map(path -> path.getFileName().toString()).sorted().collect(Collectors.toList())
+                        .equals(Stream.of(SettlementConfig.CORE_FILE, SettlementConfig.WORLD_SETTLEMENT_FILE)
+                        .sorted().collect(Collectors.toList())), "A fresh install creates exactly two files");
+            }
+            String layout = read(freshFolder.resolve(SettlementConfig.CORE_FILE));
+            require(layout.indexOf("\"World Limits\" {") < layout.indexOf("respawn {")
+                    && layout.indexOf("settlements {") < layout.indexOf("extraFeatures {"),
+                    "Saved layout preserves section order and casing");
+            SettlementConfig.guiSections(SettlementConfig.CORE_FILE).get(4).get("zones").set(true);
+            SettlementConfig.commitGui();
+            require(SettlementConfig.zones && Files.isRegularFile(freshFolder.resolve(SettlementConfig.ZONES_FILE))
+                    && !SettlementConfig.guiSections(SettlementConfig.ZONES_FILE).isEmpty(),
+                    "The config GUI commit creates the enabled Zones file and exposes its controls immediately");
+            Path activeCore = freshFolder.resolve(SettlementConfig.CORE_FILE);
+            write(activeCore, read(activeCore).replace("I:outpostLifetimeMinutes=60", "I:outpostLifetimeMinutes=42"));
+            Path worldFile = freshFolder.resolve(SettlementConfig.WORLD_SETTLEMENT_FILE);
+            write(worldFile, read(worldFile).replace("B:worldSettlementPreventFire=false", "B:doNotDoFireTick=true"));
+            SettlementConfig.reload();
+            require(SettlementConfig.outpostLifetimeMinutes == 42, "Reload reads an external on-disk edit");
+            require(SettlementConfig.worldSettlementPreventFire && read(worldFile).contains("B:worldSettlementPreventFire=true")
+                            && !read(worldFile).contains("B:doNotDoFireTick="),
+                    "The previous fire switch migrates to spread-only protection without losing its value");
             System.out.println("Passed "+checks+" configuration split and comment checks.");
         } finally {
-            core.set(null,null);optional.set(null,null);
+            core.set(null,null);optional.set(null,null);world.set(null,null);zones.set(null,null);
             SettlementConfig.apply(savedValues);
-            core.set(null,savedCore);optional.set(null,savedOptional);home.set(null,savedHome);
+            core.set(null,savedCore);optional.set(null,savedOptional);world.set(null,savedWorld);zones.set(null,savedZones);home.set(null,savedHome);
             List<Path> paths;
             try(Stream<Path> files=Files.walk(root)) {paths=files.sorted(Comparator.reverseOrder()).collect(Collectors.toList());}
             for(Path path:paths)Files.deleteIfExists(path);

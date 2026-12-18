@@ -63,6 +63,19 @@ public final class RegistryRenameVerification {
         RegistryHandler.missingEntities(new MissingMappings<>(new ResourceLocation("minecraft:entities"), emptyEntities,
                 Collections.singletonList(unavailableSettler)));
         untouched(unavailableSettler, "An unavailable entity target does not suppress the missing mapping");
+        net.minecraft.util.NonNullList<net.minecraft.item.ItemStack> flags = net.minecraft.util.NonNullList.create();
+        RegistryHandler.FLAG_ITEM.getSubItems(net.minecraft.creativetab.CreativeTabs.SEARCH, flags);
+        check(flags.size() == 2 && flags.stream().noneMatch(net.minecraft.item.ItemStack::hasTagCompound),
+                "Creative and recipe search publish one clean stack per flag subtype");
+        check(flags.stream().filter(com.MechGaming.playersettlements.item.FlagItem::isWorldVariant).count() == 1
+                        && com.MechGaming.playersettlements.item.FlagItem.worldStack(RegistryHandler.FLAG_ITEM).getMetadata() == 1,
+                "World flags use their own metadata without NBT");
+        check(RegistryHandler.DEV_TOOL.getCreativeTabs().length == 0,
+                "Developer tool is omitted from creative and JEI enumeration");
+        net.minecraft.block.Block outpost = RegistryHandler.OUTPOST_FLAG;
+        check(outpost.isBed(outpost.getDefaultState(), null, net.minecraft.util.math.BlockPos.ORIGIN, null)
+                        && !outpost.isBedFoot(null, net.minecraft.util.math.BlockPos.ORIGIN),
+                "The single Outpost block is a Forge bed with no foot block");
         System.out.println("Passed " + checks + " registry rename checks.");
     }
 

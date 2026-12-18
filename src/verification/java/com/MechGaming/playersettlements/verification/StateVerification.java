@@ -214,6 +214,7 @@ public final class StateVerification {
         BedRespawnVerification.run();
         ConfigMigrationVerification.run();
         ConfigSplitVerification.run();
+        ProtectionOutpostVerification.run();
         SharedWorldFlagVerification.run();
         PlannerAppearanceVerification.run();
         com.MechGaming.playersettlements.client.GroundVisionVerification.run();

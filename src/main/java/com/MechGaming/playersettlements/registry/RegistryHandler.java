@@ -11,8 +11,10 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 public final class RegistryHandler {
     public static final Block SETTLEMENT_FLAG=new SettlementFlagBlock();
     public static final Item FLAG_ITEM=new FlagItem(SETTLEMENT_FLAG),DEV_TOOL=new DevToolItem();
-    @SubscribeEvent public static void blocks(RegistryEvent.Register<Block> event){event.getRegistry().register(SETTLEMENT_FLAG);}
-    @SubscribeEvent public static void items(RegistryEvent.Register<Item> event){event.getRegistry().registerAll(FLAG_ITEM,DEV_TOOL);}
+    public static final Block OUTPOST_FLAG = new com.MechGaming.playersettlements.block.OutpostFlagBlock();
+    public static final Item OUTPOST_ITEM = new OutpostFlagItem(OUTPOST_FLAG);
+    @SubscribeEvent public static void blocks(RegistryEvent.Register<Block> event){event.getRegistry().registerAll(SETTLEMENT_FLAG, OUTPOST_FLAG);}
+    @SubscribeEvent public static void items(RegistryEvent.Register<Item> event){event.getRegistry().registerAll(FLAG_ITEM,DEV_TOOL,OUTPOST_ITEM);}
     // The old namespace must be inspected across all mappings: it differs from this mod's ID.
     @SubscribeEvent public static void missingBlocks(RegistryEvent.MissingMappings<Block> event) {
         for (RegistryEvent.MissingMappings.Mapping<Block> mapping : event.getAllMappings())

@@ -28,8 +28,8 @@ public final class SettlementConfigFiles {
         return target;
     }
 
-    private static void migrateConfiguration(File source, File target) {
-        if (!source.isFile()) return;
+    static void migrateConfiguration(File source, File target) {
+        if (source.equals(target) || !source.isFile()) return;
         File destination = target;
         if (target.exists()) {
             Configuration merged = new Configuration(target), legacy = new Configuration(source);
@@ -79,6 +79,91 @@ public final class SettlementConfigFiles {
             }
         }
         return found;
+    }
+
+    /** Moves legacy settings into the config files that are open. */
+    public static boolean copyOldFatCoreConfig(
+            Configuration core,
+            Configuration worldSettlement,
+            Configuration zones,
+            Configuration miscellaneous) {
+        boolean changed = false;
+
+        changed |= moveSetting(core, "settlements", "worldSettlement",
+                core, "extrafeatures", "worldSettlement");
+
+        changed |= moveSetting(core, "settlements", "worldSettlementFlags",
+                worldSettlement, "world limits", "WorldSettlements");
+
+        changed |= moveSetting(core, "limits", "maxSettlements", core, "world limits", "maxSettlements");
+        changed |= moveSetting(core, "settlements", "worldSettlementMinimumPlayers",
+                worldSettlement, "requirements", "worldSettlementMinimumPlayers");
+
+        changed |= moveSetting(core, "respawn", "makeWorldSettlementWorldSpawn",
+                worldSettlement, "player_spawning", "makeWorldSettlementWorldSpawn");
+
+        for (String key : new String[] {
+                "onlyWorldSettlement", "worldSettlementSize", "worldSettlementSizeUnit"
+        }) {
+            changed |= moveSetting(core, "settlements", key,
+                    worldSettlement, "settlements", key);
+        }
+
+        changed |= moveSetting(core, "settlements", "worldSettlementRequiredBlocks",
+                worldSettlement, "requirements", "worldSettlementRequiredBlocks");
+
+        for (String key : new String[] {"worldSettlementRequireRespawnPoints", "countWaystones"}) {
+            changed |= moveSetting(core, "respawn", key,
+                    worldSettlement, "requirements", key);
+        }
+
+        if (zones != null && core.hasCategory("zones")) {
+            copyCategory(core, "zones", zones, "zones");
+            core.removeCategory(core.getCategory("zones"));
+            changed = true;
+        }
+
+        for (String key : new String[] {"maxZones", "maxZoneSize"}) {
+            changed |= moveSetting(core, "limits", key,
+                    miscellaneous, "administrator zones", key);
+        }
+
+        return changed;
+    }
+
+    private static boolean moveSetting(
+            Configuration source, String oldCategory, String oldKey,
+            Configuration target, String newCategory, String newKey) {
+        if (target == null || !source.hasKey(oldCategory, oldKey)) {
+            return false;
+        }
+
+        if (!target.hasKey(newCategory, newKey)) {
+            Property oldValue = source.getCategory(oldCategory).get(oldKey);
+            Property newValue = oldValue;
+            if (!oldKey.equals(newKey)) {
+                newValue = new Property(newKey, oldValue.getString(), oldValue.getType());
+            }
+            target.getCategory(newCategory).put(newKey, newValue);
+        }
+
+        source.getCategory(oldCategory).remove(oldKey);
+        return true;
+    }
+
+    static boolean normalizeWorldCategories(Configuration world) {
+        boolean changed = world.hasCategory("world_settlements");
+        if (changed) {
+            copyCategory(world, "world_settlements", world, "settlements");
+            world.removeCategory(world.getCategory("world_settlements"));
+            world.getCategory("settlements").remove("worldSettlement");
+        }
+        changed |= moveSetting(world, "limits", "WorldSettlements", world, "world limits", "WorldSettlements");
+        changed |= moveSetting(world, "settlements", "worldSettlementMinimumPlayers",
+                world, "requirements", "worldSettlementMinimumPlayers");
+        changed |= moveSetting(world, "protections", "doNotDoFireTick",
+                world, "protections", "worldSettlementPreventFire");
+        return changed;
     }
 
     public static void normalizeOptionalCategories(Configuration optional) {

@@ -11,7 +11,9 @@ public class CommonProxy {
     public void acceptState(NBTTagCompound data) { }
     public void acceptPlannerAppearance(UUID player, int dimension, int selection, boolean world) { }
     public void acceptPlanningPreviews(NBTTagList previews) { }
-    public boolean worldFlagPresentation() { return false; }
+    public boolean isWorldOnlyForRecipes() {
+        return com.MechGaming.playersettlements.config.SettlementConfig.onlyWorldMode();
+    }
     public void openConfig() { }
     public void openZone() { }
 }

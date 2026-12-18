@@ -25,11 +25,11 @@ public final class CoreEvents {
     private final Map<UUID,Long> warning=new HashMap<>();
     private void deny(EntityPlayer p,String message){long now=System.currentTimeMillis();Long last=warning.get(p.getUniqueID());if(last==null||now-last>1500){SettlementService.tell(p,message);warning.put(p.getUniqueID(),now);}}
     private boolean anchor(World world,BlockPos pos){WorldSettlement shared=SettlementService.data(world).worldSettlement;if(shared!=null&&shared.dimension==world.provider.getDimension()&&shared.flag.equals(pos))return true;Settlement s=SettlementService.findAt(world,pos);return s!=null&&s.flag.equals(pos);}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void onBreak(BlockEvent.BreakEvent e){if(e.getWorld().isRemote||!(e.getPlayer() instanceof EntityPlayerMP))return;EntityPlayerMP p=(EntityPlayerMP)e.getPlayer();if(anchor(e.getWorld(),e.getPos())){e.setCanceled(true);deny(p,SettlementService.isWorldAnchor(e.getWorld(),e.getPos())?"Use the World Settlement menu to vote to disband.":"Use the settlement menu to confirm disbanding before removing its flag.");}else if(!SettlementService.canModify(p,e.getPos())){e.setCanceled(true);deny(p,"Only members may break blocks inside this settlement.");}}
+    @SubscribeEvent(priority=EventPriority.HIGH) public void onBreak(BlockEvent.BreakEvent e){if(e.getWorld().isRemote||!(e.getPlayer() instanceof EntityPlayerMP)||e.getState().getBlock()==RegistryHandler.OUTPOST_FLAG)return;EntityPlayerMP p=(EntityPlayerMP)e.getPlayer();if(anchor(e.getWorld(),e.getPos())){e.setCanceled(true);deny(p,SettlementService.isWorldAnchor(e.getWorld(),e.getPos())?"Use the World Settlement menu to vote to disband.":"Use the settlement menu to confirm disbanding before removing its flag.");}else if(!SettlementService.canModify(p,e.getPos())){e.setCanceled(true);deny(p,"Only members may break blocks inside this settlement.");}}
     @SubscribeEvent(priority=EventPriority.HIGH) public void onPlace(BlockEvent.EntityPlaceEvent e){
         if(e.getWorld().isRemote)return;
         List<net.minecraftforge.common.util.BlockSnapshot> blocks=e instanceof BlockEvent.EntityMultiPlaceEvent?((BlockEvent.EntityMultiPlaceEvent)e).getReplacedBlockSnapshots():Collections.singletonList(e.getBlockSnapshot());
-        for(net.minecraftforge.common.util.BlockSnapshot block:blocks){BlockPos pos=block.getPos();if(!(e.getEntity() instanceof EntityPlayerMP)){if(SettlementConfig.protectClaims&&SettlementService.findAt(e.getWorld(),pos)!=null)e.setCanceled(true);continue;}EntityPlayerMP p=(EntityPlayerMP)e.getEntity();String error=placementError(p,pos,block.getCurrentBlock());if(error!=null){e.setCanceled(true);deny(p,error);return;}}
+        for(net.minecraftforge.common.util.BlockSnapshot block:blocks){BlockPos pos=block.getPos();if(!(e.getEntity() instanceof EntityPlayerMP)){if(e.getEntity() instanceof net.minecraft.entity.EntityLiving&&WorldProtection.mob(e.getWorld(),pos)||SettlementConfig.protectClaims&&SettlementService.findAt(e.getWorld(),pos)!=null)e.setCanceled(true);continue;}EntityPlayerMP p=(EntityPlayerMP)e.getEntity();String error=placementError(p,pos,block.getCurrentBlock());if(error!=null){e.setCanceled(true);deny(p,error);return;}}
     }
     private String placementError(EntityPlayerMP p,BlockPos pos,net.minecraft.block.state.IBlockState state){
         if(!SettlementService.canModify(p,pos))return "Only members may build inside this settlement.";if(SettlementService.isOperator(p)||SettlementService.allowedAt(p.world,pos,"build"))return null;
@@ -56,12 +56,51 @@ public final class CoreEvents {
     @SubscribeEvent(priority=EventPriority.HIGH) public void entityInteract(PlayerInteractEvent.EntityInteract e){if(e.getWorld().isRemote||!(e.getEntityPlayer() instanceof EntityPlayerMP))return;EntityPlayerMP p=(EntityPlayerMP)e.getEntityPlayer();if(!SettlementService.canModify(p,e.getPos())){e.setCanceled(true);deny(p,"This settlement protects its entities from visitors.");}}
     @SubscribeEvent(priority=EventPriority.HIGH) public void entityInteractAt(PlayerInteractEvent.EntityInteractSpecific e){if(e.getWorld().isRemote||!(e.getEntityPlayer() instanceof EntityPlayerMP))return;EntityPlayerMP p=(EntityPlayerMP)e.getEntityPlayer();if(!SettlementService.canModify(p,e.getPos())){e.setCanceled(true);deny(p,"This settlement protects its entities from visitors.");}}
     @SubscribeEvent(priority=EventPriority.HIGH) public void attack(AttackEntityEvent e){if(e.getEntityPlayer().world.isRemote||!(e.getEntityPlayer() instanceof EntityPlayerMP)||e.getTarget() instanceof EntityPlayer||e.getTarget() instanceof IMob)return;EntityPlayerMP p=(EntityPlayerMP)e.getEntityPlayer();if(!SettlementService.canModify(p,e.getTarget().getPosition())){e.setCanceled(true);deny(p,"This settlement protects its animals and decorations.");}}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void explosion(ExplosionEvent.Detonate e){if(!e.getWorld().isRemote)e.getAffectedBlocks().removeIf(pos->anchor(e.getWorld(),pos)||SettlementConfig.protectClaims&&SettlementService.findAt(e.getWorld(),pos)!=null);}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void mobGrief(LivingDestroyBlockEvent e){if(!e.getEntityLiving().world.isRemote&&(anchor(e.getEntityLiving().world,e.getPos())||SettlementConfig.protectClaims&&SettlementService.findAt(e.getEntityLiving().world,e.getPos())!=null))e.setCanceled(true);}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void grief(net.minecraftforge.event.entity.EntityMobGriefingEvent e){if(!e.getEntity().world.isRemote&&SettlementConfig.protectClaims&&SettlementService.findAt(e.getEntity().world,e.getEntity().getPosition())!=null)e.setResult(Event.Result.DENY);}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void fire(BlockEvent.NeighborNotifyEvent e){if(e.getWorld().isRemote||!SettlementConfig.protectClaims)return;if(e.getState().getBlock()==net.minecraft.init.Blocks.FIRE&&SettlementService.findAt(e.getWorld(),e.getPos())!=null)e.getWorld().setBlockToAir(e.getPos());}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void fluid(BlockEvent.FluidPlaceBlockEvent e){if(!e.getWorld().isRemote&&SettlementConfig.protectClaims&&SettlementService.findAt(e.getWorld(),e.getPos())!=null)e.setNewState(e.getOriginalState());}
-    @SubscribeEvent(priority=EventPriority.HIGH) public void spawn(LivingSpawnEvent.CheckSpawn e){if(e.getWorld().isRemote||!(e.getEntityLiving() instanceof IMob))return;BlockPos pos=new BlockPos(e.getX(),e.getY(),e.getZ());if(!SettlementService.allowedAt(e.getWorld(),pos,"spawn"))e.setResult(Event.Result.DENY);}
+    @SubscribeEvent(priority=EventPriority.HIGH) public void explosion(ExplosionEvent.Detonate e){if(!e.getWorld().isRemote)e.getAffectedBlocks().removeIf(pos->anchor(e.getWorld(),pos)||mobExplosion(e)&&WorldProtection.mob(e.getWorld(),pos)||SettlementConfig.protectClaims&&SettlementService.findAt(e.getWorld(),pos)!=null);}
+    private static boolean mobExplosion(ExplosionEvent.Detonate event) {
+        return event.getExplosion().getExplosivePlacedBy() instanceof net.minecraft.entity.EntityLiving;
+    }
+    @SubscribeEvent(priority=EventPriority.HIGH) public void mobGrief(LivingDestroyBlockEvent e){if(!e.getEntityLiving().world.isRemote&&(anchor(e.getEntityLiving().world,e.getPos())||e.getEntityLiving() instanceof net.minecraft.entity.EntityLiving&&WorldProtection.mob(e.getEntityLiving().world,e.getPos())||SettlementConfig.protectClaims&&SettlementService.findAt(e.getEntityLiving().world,e.getPos())!=null))e.setCanceled(true);}
+    @SubscribeEvent(priority=EventPriority.HIGH) public void grief(net.minecraftforge.event.entity.EntityMobGriefingEvent e){if(!e.getEntity().world.isRemote&&(e.getEntity() instanceof net.minecraft.entity.EntityLiving&&WorldProtection.mob(e.getEntity().world,e.getEntity().getPosition())||SettlementConfig.protectClaims&&SettlementService.findAt(e.getEntity().world,e.getEntity().getPosition())!=null))e.setResult(Event.Result.DENY);}
+    @SubscribeEvent(priority=EventPriority.HIGH) public void fire(BlockEvent.NeighborNotifyEvent event) {
+        World world = event.getWorld();
+        BlockPos pos = event.getPos();
+        if (world.isRemote || world.getBlockState(pos).getBlock() != net.minecraft.init.Blocks.FIRE) return;
+        if (!WorldProtection.preventsFire(world, pos)
+                && SettlementConfig.protectClaims && SettlementService.findAt(world, pos) != null) {
+            world.setBlockToAir(pos);
+            event.setCanceled(true);
+        }
+    }
+    @SubscribeEvent(priority=EventPriority.HIGH) public void fluid(BlockEvent.FluidPlaceBlockEvent event) {
+        World world = event.getWorld();
+        if (world.isRemote) return;
+        if (event.getNewState().getBlock() == net.minecraft.init.Blocks.FIRE
+                && WorldProtection.blocksFireSpread(world, event.getLiquidPos(), event.getPos())
+                || SettlementConfig.protectClaims && SettlementService.findAt(world, event.getPos()) != null)
+            event.setNewState(event.getOriginalState());
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGH) public void spawnEgg(PlayerInteractEvent.RightClickBlock event) {
+        if (event.getWorld().isRemote || event.getItemStack().getItem() != net.minecraft.init.Items.SPAWN_EGG) return;
+        BlockPos pos = event.getPos().offset(event.getFace());
+        if (WorldProtection.spawning(event.getWorld(), pos)) {
+            event.setCanceled(true);
+            event.setCancellationResult(net.minecraft.util.EnumActionResult.FAIL);
+        }
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST) public void spawn(LivingSpawnEvent.CheckSpawn event) {
+        if (event.getWorld().isRemote || !(event.getEntityLiving() instanceof net.minecraft.entity.EntityLiving)) return;
+        BlockPos pos = new BlockPos(event.getX(), event.getY(), event.getZ());
+        if (WorldProtection.spawning(event.getWorld(), pos)
+                || event.getEntityLiving() instanceof IMob && !SettlementService.allowedAt(event.getWorld(), pos, "spawn"))
+            event.setResult(Event.Result.DENY);
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOWEST) public void potentialSpawns(WorldEvent.PotentialSpawns event) {
+        if (WorldProtection.spawning(event.getWorld(), event.getPos())) event.getList().clear();
+    }
     @SubscribeEvent(priority=EventPriority.HIGH) public void joinWorld(net.minecraftforge.event.entity.EntityJoinWorldEvent e){if(!e.getWorld().isRemote&&e.getEntity() instanceof IMob&&e.getEntity().ticksExisted==0&&!SettlementService.allowedAt(e.getWorld(),e.getEntity().getPosition(),"spawn"))e.setCanceled(true);}
     @SubscribeEvent public void leftBlock(PlayerInteractEvent.LeftClickBlock e){if(e.getWorld().isRemote||e.getHand()!=EnumHand.MAIN_HAND||e.getItemStack().getItem()!=RegistryHandler.DEV_TOOL||!(e.getEntityPlayer() instanceof EntityPlayerMP))return;e.setCanceled(true);cycle((EntityPlayerMP)e.getEntityPlayer());}
     private void cycle(EntityPlayerMP p){ItemStack stack=p.getHeldItemMainhand();NBTTagCompound n=stack.getTagCompound();int mode=n==null?0:n.getInteger("zoneMode");SettlementService.handle(p,"zone_mode",p.getPosition(),p.isSneaking()?2:(mode==0?1:0),"",null);}

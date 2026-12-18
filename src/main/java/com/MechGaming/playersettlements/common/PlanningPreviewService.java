@@ -54,15 +54,19 @@ public final class PlanningPreviewService {
     }
 
     public static boolean isFlagHolder(EntityPlayerMP player) {
-        return PlannerTracker.selection(player) == PlannerSelection.FLAG || physicalFlag(player.getHeldItemMainhand())
-                || physicalFlag(player.getHeldItemOffhand());
+        return PlannerTracker.selection(player) == PlannerSelection.FLAG || physicalFlag(player, player.getHeldItemMainhand())
+                || physicalFlag(player, player.getHeldItemOffhand());
     }
 
-    private static boolean physicalFlag(ItemStack stack) { return !stack.isEmpty() && stack.getItem() == RegistryHandler.FLAG_ITEM; }
+    private static boolean physicalFlag(EntityPlayerMP player, ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem() == RegistryHandler.FLAG_ITEM
+                && com.MechGaming.playersettlements.item.FlagItem.isWorldVariant(stack)
+                == SettlementService.isWorldPending(player.world);
+    }
 
     private static boolean physicalHolder(EntityPlayerMP player) {
         return PlannerTracker.selection(player) == PlannerSelection.NONE
-                && (physicalFlag(player.getHeldItemMainhand()) || physicalFlag(player.getHeldItemOffhand()));
+                && (physicalFlag(player, player.getHeldItemMainhand()) || physicalFlag(player, player.getHeldItemOffhand()));
     }
 
     public static boolean isPrepared(EntityPlayerMP player, BlockPos pos) {
